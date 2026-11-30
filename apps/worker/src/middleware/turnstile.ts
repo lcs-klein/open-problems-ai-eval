@@ -13,6 +13,23 @@ interface SiteverifyResponse {
   action?: string;
   hostname?: string;
   'error-codes'?: string[];
+  messages?: string[];
+}
+
+function mapTurnstileErrorCodes(codes: string[]): string | null {
+  if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) {
+    return 'Human verification is misconfigured on the server (invalid Turnstile secret key). Please contact the site maintainer.';
+  }
+  if (codes.includes('timeout-or-duplicate')) {
+    return 'Human verification expired or was already used. Please complete the challenge again.';
+  }
+  if (codes.includes('invalid-input-response') || codes.includes('missing-input-response')) {
+    return 'Human verification failed. Please complete the challenge again.';
+  }
+  if (codes.includes('bad-request')) {
+    return 'Human verification request was rejected. Please refresh and try again.';
+  }
+  return null;
 }
 
 /**
@@ -64,28 +81,69 @@ export async function verifyTurnstileToken(params: {
     }
   }
 
-  let result: SiteverifyResponse;
+  const formBody = new URLSearchParams({
+    secret,
+    response: token,
+  });
+  const trimmedIp = clientIp.trim();
+  if (trimmedIp && (!isProd || !LOCAL_DEV_HOSTS.has(trimmedIp))) {
+    formBody.set('remoteip', trimmedIp);
+  }
+
+  let result: SiteverifyResponse | null = null;
+  let httpStatus = 0;
   try {
     const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       signal: AbortSignal.timeout(10_000),
-      body: new URLSearchParams({
-        secret,
-        response: token,
-        remoteip: clientIp,
-      }),
+      body: formBody.toString(),
     });
-    if (!response.ok) {
-      return { ok: false, reason: `Verification service returned HTTP ${response.status}.` };
+    httpStatus = response.status;
+    try {
+      result = (await response.json()) as SiteverifyResponse;
+    } catch {
+      result = null;
     }
-    result = (await response.json()) as SiteverifyResponse;
+    if (!response.ok) {
+      const errorCodes = Array.isArray(result?.['error-codes']) ? result['error-codes'] : [];
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          msg: 'turnstile_siteverify_http_error',
+          status: httpStatus,
+          error_codes: errorCodes,
+          expected_action: expectedAction,
+          request_hostname: requestHostname,
+        })
+      );
+      const mapped = mapTurnstileErrorCodes(errorCodes);
+      return {
+        ok: false,
+        reason: mapped || `Verification service returned HTTP ${httpStatus}.`,
+      };
+    }
   } catch {
     return { ok: false, reason: 'Human verification service unreachable. Please retry.' };
   }
 
-  if (!result.success) {
-    return { ok: false, reason: 'Human verification failed. Please complete the challenge again.' };
+  if (!result || !result.success) {
+    const errorCodes = Array.isArray(result?.['error-codes']) ? result['error-codes'] : [];
+    console.error(
+      JSON.stringify({
+        level: 'warn',
+        msg: 'turnstile_siteverify_rejected',
+        status: httpStatus,
+        error_codes: errorCodes,
+        expected_action: expectedAction,
+        request_hostname: requestHostname,
+      })
+    );
+    const mapped = mapTurnstileErrorCodes(errorCodes);
+    return {
+      ok: false,
+      reason: mapped || 'Human verification failed. Please complete the challenge again.',
+    };
   }
 
   // Cloudflare official dummy test secret returns hostname="example.com" and empty action
