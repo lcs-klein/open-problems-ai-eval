@@ -167,7 +167,7 @@ const OfflineAppShell: React.FC = () => {
       title: t('heading.methods.title', 'Methodology & Reproducibility'),
       subtitle: t(
         'heading.methods.subtitle',
-        'How these open problems and challenges were screened from literature, known editorial limits, and downloadable Python replay kits.'
+        'How these open problems and challenges were screened from literature, along with exact scoring formulas and downloadable Python replay kits.'
       ),
     },
     versions: {

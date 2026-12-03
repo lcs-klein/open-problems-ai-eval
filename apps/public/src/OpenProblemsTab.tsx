@@ -179,17 +179,6 @@ export const OpenProblemsTab: React.FC<{
     );
   }, [bundle.specific_challenges, renderedProblem]);
 
-  const termAlertCount = bundle.open_problems.filter(
-    (p) => p.terminology_alerts.length > 0
-  ).length;
-  const needsWhyCount = bundle.open_problems.filter(
-    (p) => p.lineage.justification_status === 'needs_human_justification'
-  ).length;
-  const humanCount = bundle.open_problems.filter(
-    (p) => p.provenance.author_type === 'human'
-  ).length;
-  const aiCount = bundle.open_problems.length - humanCount;
-
   const hasActiveFilters = cat !== 'ALL' || filterMode !== 'all' || query.trim() !== '';
 
   const resetAllFilters = () => {
@@ -255,7 +244,7 @@ export const OpenProblemsTab: React.FC<{
       {/* Left Minimalist Sidebar */}
       <aside
         className={`ed-sidebar ed-desktop-filters ${mobileFiltersOpen ? '' : 'is-collapsed'}`}
-        aria-label="Categories and governance filters"
+        aria-label="Category filters"
       >
         <div className="ed-sidebar-group">
           <div className="ed-sidebar-head">
@@ -289,32 +278,6 @@ export const OpenProblemsTab: React.FC<{
               </button>
             )
           )}
-        </div>
-
-        <div className="ed-sidebar-group">
-          <div className="ed-sidebar-head">
-            {t('problems.sidebar.governance', 'Governance')}
-          </div>
-          {(
-            [
-              ['all', filterLabels.all, bundle.open_problems.length],
-              ['term_alert', filterLabels.term_alert, termAlertCount],
-              ['needs_why', filterLabels.needs_why, needsWhyCount],
-              ['human', filterLabels.human, humanCount],
-              ['ai_assisted', filterLabels.ai_assisted, aiCount],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              className="ed-sidebar-item"
-              aria-pressed={filterMode === id}
-              onClick={() => onFilterModeChange(id)}
-            >
-              <span>{label}</span>
-              <span className="ed-count">{count}</span>
-            </button>
-          ))}
         </div>
       </aside>
 

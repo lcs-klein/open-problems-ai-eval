@@ -30,7 +30,7 @@
   "heading.sources.title": "公开文献来源",
   "heading.sources.subtitle": "脱敏后的公开证据目录，包含文献提取计数与反向关联的开放问题。",
   "heading.methods.title": "方法说明与可复现性",
-  "heading.methods.subtitle": "展示开放问题与具体挑战如何从文献筛选产出、已知局限边界，以及可下载的 Python 复现包。",
+  "heading.methods.subtitle": "展示开放问题与具体挑战如何从文献筛选产出，以及精确评分公式与可下载的 Python 复现包。",
   "heading.versions.title": "议程版本与快照",
   "heading.versions.subtitle": "已冻结的筛选轮次与经审议的共识里程碑，支持下载完整 JSON 快照。",
   "heading.governance.title": "治理与审议日志",

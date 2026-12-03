@@ -243,16 +243,7 @@ interface AltScenario {
   rationale?: string;
 }
 
-interface ManuscriptReviewInfo {
-  lineage_date?: string;
-  framework_date?: string;
-  body_comparison?: { match?: number; small_edits?: number; material_changes?: number };
-  materially_changed_ids?: string[];
-  summary?: string;
-  recheck?: string;
-}
-
-type MethodSubTab = 'overview' | 'policy' | 'reproduce';
+type MethodSubTab = 'overview' | 'reproduce';
 
 const RUBRIC_I18N: Record<
   string,
@@ -309,8 +300,6 @@ export const MethodsAuditTab: React.FC<{
 
   const upstreamCounts = (bundle.generation_upstream?.counts ?? {}) as UpstreamCounts;
   const scenarios = (bundle.screening_alternatives?.scenarios ?? []) as AltScenario[];
-  const manuscriptReview = (bundle.manuscript_review ?? {}) as ManuscriptReviewInfo;
-  const methodLimits = (bundle.generation_method?.limits ?? []) as string[];
   const frontierPoints = bundle.screening_frontier ?? [];
 
   const rawCount = upstreamCounts.rawRecords ?? 1095;
@@ -437,29 +426,6 @@ export const MethodsAuditTab: React.FC<{
               'methods.tab.overview.desc',
               'Literature funnel, 5-point scoring rubric, and why {count} problems vs. 35',
               { count: openProblemCount }
-            )}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subTab === 'policy'}
-          className="ed-subtab-btn"
-          onClick={() => setSubTab('policy')}
-        >
-          <span className="ed-subtab-title">
-            <span>{t('methods.tab.policy.title', 'Policy & Limits')}</span>
-            <span className="ed-mono" style={{ fontSize: '11.5px', opacity: 0.75 }}>
-              {t('methods.tab.policy.badge', '{count} rules', {
-                count: bundle.terminology_rules.length,
-              })}
-            </span>
-          </span>
-          <span className="ed-subtab-desc">
-            {t(
-              'methods.tab.policy.desc',
-              'Terminology locks, disclosed AI screening biases, and manuscript draft sync'
             )}
           </span>
         </button>
@@ -700,170 +666,7 @@ export const MethodsAuditTab: React.FC<{
         </div>
       )}
 
-      {/* SUB-TAB 2: POLICY & LIMITS */}
-      {subTab === 'policy' && (
-        <div className="ed-stack" role="tabpanel" aria-label="Policy and Limits">
-          {/* 1. Terminology Lock Policy */}
-          <section className="ed-panel ed-stack" style={{ gap: '14px' }}>
-            <div className="ed-between">
-              <div>
-                <h2 className="ed-panel-title">
-                  {t('methods.policy.termTitle', 'Terminology Lock Policy ({count} Active Rules)', {
-                    count: bundle.terminology_rules.length,
-                  })}
-                </h2>
-                <p className="ed-small ed-muted" style={{ marginTop: '4px' }}>
-                  {t(
-                    'methods.policy.termSubtitle',
-                    'AI editing tools often swap precise academic terms for looser everyday synonyms (such as turning "capabilities" into "abilities"). These rules keep human manuscript vocabulary authoritative across every proposal.'
-                  )}
-                </p>
-              </div>
-              <span className="ed-tag is-ink">
-                {t('term.manuscriptPriority', 'Manuscript Priority')}
-              </span>
-            </div>
-            <div className="ed-table-wrap">
-              <table className="ed-table">
-                <thead>
-                  <tr>
-                    <th>{t('methods.policy.th.rule', 'Rule')}</th>
-                    <th>{t('methods.policy.th.locked', 'Locked Term')}</th>
-                    <th>{t('methods.policy.th.disallowed', 'Disallowed Substitutes')}</th>
-                    <th>{t('methods.policy.th.context', 'Context & Why It Matters')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bundle.terminology_rules.map((r) => (
-                    <tr key={r.id}>
-                      <td className="ed-mono ed-code" style={{ whiteSpace: 'nowrap' }}>
-                        {r.id}
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <span className="ed-term-new ed-mono" style={{ fontSize: '12px' }}>
-                          {r.locked_term}
-                        </span>
-                      </td>
-                      <td className="ed-mono ed-small" style={{ color: 'var(--ed-accent)' }}>
-                        {r.disallowed_substitutes.join(', ')}
-                      </td>
-                      <td className="ed-small">
-                        <div style={{ fontWeight: 500, color: 'var(--ed-ink)' }}>
-                          {r.paper_context}
-                        </div>
-                        {r.rationale && (
-                          <div className="ed-muted" style={{ marginTop: '3px', lineHeight: 1.5 }}>
-                            {r.rationale}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {/* 2. Disclosed Screening Biases + Manuscript Sync Audit */}
-          <div className="ed-two-col">
-            <section className="ed-panel ed-stack" style={{ gap: '12px' }}>
-              <span className="ed-section-label">
-                {t('methods.policy.limitsEyebrow', 'Self-Critical Limitations')}
-              </span>
-              <div>
-                <h3 className="ed-panel-title">
-                  {t('methods.policy.limitsTitle', 'Disclosed Screening Biases & Limits')}
-                </h3>
-                <p className="ed-small ed-muted" style={{ marginTop: '4px' }}>
-                  {t(
-                    'methods.policy.limitsSubtitle',
-                    'Known caveats of the algorithmic screening stage that reviewers should weigh before adopting any screening recommendation.'
-                  )}
-                </p>
-              </div>
-              {methodLimits.length > 0 && (
-                <ul style={{ margin: 0, paddingInlineStart: '18px', display: 'grid', gap: '10px' }}>
-                  {methodLimits.map((lim, idx) => (
-                    <li key={idx} className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
-                      {lim}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="ed-panel ed-stack" style={{ gap: '12px' }}>
-              <span className="ed-section-label">
-                {t('methods.policy.syncEyebrow', 'Paper Draft Sync')}
-              </span>
-              <div>
-                <h3 className="ed-panel-title">
-                  {t('methods.policy.syncTitle', 'Manuscript Drift ({from} → {to})', {
-                    from: manuscriptReview.lineage_date || 'Nov 6',
-                    to: manuscriptReview.framework_date || 'Nov 10',
-                  })}
-                </h3>
-                <p className="ed-small ed-muted" style={{ marginTop: '4px' }}>
-                  {t(
-                    'methods.policy.syncSubtitle',
-                    'Tracks where the evolving paper draft moved ahead of the frozen screening crosswalk so human authors know which sections need re-checking.'
-                  )}
-                </p>
-              </div>
-              {manuscriptReview.body_comparison && (
-                <div className="ed-chip-row">
-                  <span className="ed-tag is-add ed-mono">
-                    {t('methods.policy.unchanged', '{count} unchanged', {
-                      count: manuscriptReview.body_comparison.match ?? 0,
-                    })}
-                  </span>
-                  <span className="ed-tag ed-mono">
-                    {t('methods.policy.smallEdits', '{count} small edits', {
-                      count: manuscriptReview.body_comparison.small_edits ?? 0,
-                    })}
-                  </span>
-                  <span className="ed-tag is-accent ed-mono">
-                    {t('methods.policy.materialChanges', '{count} material body changes', {
-                      count: manuscriptReview.body_comparison.material_changes ?? 0,
-                    })}
-                  </span>
-                </div>
-              )}
-              {manuscriptReview.summary && (
-                <p className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
-                  {manuscriptReview.summary}
-                </p>
-              )}
-              {manuscriptReview.recheck && (
-                <div className="ed-lineage-box" style={{ gap: '4px' }}>
-                  <span className="ed-section-label">
-                    {t('methods.policy.recheckLabel', 'Recommended Reviewer Check')}
-                  </span>
-                  <p className="ed-small ed-muted" style={{ lineHeight: 1.5 }}>
-                    {manuscriptReview.recheck}
-                  </p>
-                </div>
-              )}
-              {manuscriptReview.materially_changed_ids && (
-                <div className="ed-lineage-box" style={{ gap: '6px' }}>
-                  <span className="ed-section-label">
-                    {t('methods.policy.changedIdsLabel', 'Sections Needing Current-Draft Recheck')}
-                  </span>
-                  <div className="ed-chip-row">
-                    {manuscriptReview.materially_changed_ids.map((mid) => (
-                      <span key={mid} className="ed-tag ed-mono">
-                        {mid}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-      )}
-
-      {/* SUB-TAB 3: REPRODUCE & VERIFY */}
+      {/* SUB-TAB 2: REPRODUCE & VERIFY */}
       {subTab === 'reproduce' && (
         <div className="ed-stack" role="tabpanel" aria-label="Reproduce and Verify">
           {/* 1. Zero-Gap Reproducible Replay Packages */}
