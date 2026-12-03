@@ -148,7 +148,7 @@ export const FrontierChart: React.FC<{
               y1={sy(yv)}
               x2={width - padR}
               y2={sy(yv)}
-              stroke="#EAE8E1"
+              stroke="var(--ed-border, #d8dee3)"
               strokeWidth="1"
             />
             <text
@@ -156,7 +156,7 @@ export const FrontierChart: React.FC<{
               y={sy(yv) + 3.5}
               textAnchor="end"
               fontSize="10"
-              fill="#8A8780"
+              fill="var(--ed-ink-faint, #71828f)"
               fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
             >
               {yv}
@@ -164,13 +164,13 @@ export const FrontierChart: React.FC<{
           </g>
         ))}
 
-        <line x1={padL} y1={padT} x2={padL} y2={height - padB} stroke="#CFCBC2" strokeWidth="1" />
+        <line x1={padL} y1={padT} x2={padL} y2={height - padB} stroke="var(--ed-border-strong, #aebac4)" strokeWidth="1" />
         <line
           x1={padL}
           y1={height - padB}
           x2={width - padR}
           y2={height - padB}
-          stroke="#CFCBC2"
+          stroke="var(--ed-border-strong, #aebac4)"
           strokeWidth="1"
         />
 
@@ -178,12 +178,12 @@ export const FrontierChart: React.FC<{
           <path
             d={bridgePathD}
             fill="none"
-            stroke="#A8A59D"
+            stroke="var(--ed-border-strong, #aebac4)"
             strokeWidth="1.4"
             strokeDasharray="4 3"
           />
         )}
-        <path d={pathD} fill="none" stroke="#141413" strokeWidth="2" />
+        <path d={pathD} fill="none" stroke="var(--ed-ink, #051e32)" strokeWidth="2" />
 
         {activePoint && (
           <line
@@ -191,10 +191,10 @@ export const FrontierChart: React.FC<{
             y1={padT}
             x2={sx(activePoint.k)}
             y2={height - padB}
-            stroke="#C96442"
+            stroke="var(--ed-accent, #5b1f3a)"
             strokeWidth="1"
             strokeDasharray="3 3"
-            opacity="0.55"
+            opacity="0.6"
           />
         )}
 
@@ -213,15 +213,15 @@ export const FrontierChart: React.FC<{
                 cx={sx(p.k)}
                 cy={sy(p.objective)}
                 r={isActive ? 5.5 : isHi ? 4 : 2.3}
-                fill={isActive || isHi ? '#C96442' : '#141413'}
-                stroke={isActive ? '#FFFFFF' : 'none'}
+                fill={isActive || isHi ? 'var(--ed-accent, #5b1f3a)' : 'var(--ed-ink, #051e32)'}
+                stroke={isActive ? 'var(--ed-white, #ffffff)' : 'none'}
                 strokeWidth={isActive ? 1.8 : 0}
               />
             </g>
           );
         })}
 
-        <text x={width / 2} y={height - 8} textAnchor="middle" fontSize="11" fill="#8A8780">
+        <text x={width / 2} y={height - 8} textAnchor="middle" fontSize="11" fill="var(--ed-ink-faint, #71828f)">
           {t('chart.axisX', 'Number of selected Open Problems · K ({min}..{max})', { min: minK, max: maxK })}
         </text>
         <text
@@ -229,7 +229,7 @@ export const FrontierChart: React.FC<{
           y={height / 2}
           textAnchor="middle"
           fontSize="11"
-          fill="#8A8780"
+          fill="var(--ed-ink-faint, #71828f)"
           transform={`rotate(-90 14 ${height / 2})`}
         >
           {t('chart.axisY', 'Composite score F(S) (max 100)')}

@@ -240,7 +240,7 @@ export const OpenProblemsTab: React.FC<{
   };
 
   return (
-    <div className="ed-forum-grid">
+    <div className={`ed-forum-grid ${renderedProblem ? 'has-inspector' : 'is-two-col'}`}>
       {/* Left Minimalist Sidebar */}
       <aside
         className={`ed-sidebar ed-desktop-filters ${mobileFiltersOpen ? '' : 'is-collapsed'}`}

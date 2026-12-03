@@ -18,12 +18,12 @@ const baseProps = (size: number, className?: string) => ({
   'aria-hidden': true,
 });
 
-export const EditorialMark: React.FC<IconProps> = ({ size = 18, className }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-    <rect x="4" y="3.5" width="16" height="17" rx="2.5" stroke="#141413" strokeWidth="1.5" />
-    <path d="M8.5 8.5H15.5" stroke="#141413" strokeWidth="1.5" strokeLinecap="round" />
-    <path d="M8.5 12H13.5" stroke="#C96442" strokeWidth="1.5" strokeLinecap="round" />
-    <path d="M8.5 15.5H15.5" stroke="#141413" strokeWidth="1.5" strokeLinecap="round" />
+export const EditorialMark: React.FC<IconProps> = ({ size = 38, className }) => (
+  <svg width={size} height={size} viewBox="0 0 44 44" fill="none" className={className} aria-hidden="true">
+    <circle cx="22" cy="22" r="19.5" stroke="var(--ed-ink, #051e32)" strokeWidth="1.45" />
+    <circle cx="19" cy="18.5" r="13.5" stroke="var(--ed-accent, #5b1f3a)" strokeWidth="1.35" />
+    <circle cx="27.5" cy="27.5" r="9.5" stroke="var(--ed-ink, #051e32)" strokeWidth="1.35" />
+    <circle cx="19.5" cy="22" r="4.2" stroke="var(--ed-accent, #5b1f3a)" strokeWidth="1.3" />
   </svg>
 );
 
@@ -38,8 +38,8 @@ export const SlidersIcon: React.FC<IconProps> = ({ size = 15, className }) => (
   <svg {...baseProps(size, className)}>
     <line x1="4" y1="7" x2="20" y2="7" />
     <line x1="4" y1="17" x2="20" y2="17" />
-    <circle cx="9" cy="7" r="2" fill="#FAF9F6" />
-    <circle cx="15" cy="17" r="2" fill="#FAF9F6" />
+    <circle cx="9" cy="7" r="2" fill="var(--ed-white, #ffffff)" />
+    <circle cx="15" cy="17" r="2" fill="var(--ed-white, #ffffff)" />
   </svg>
 );
 

@@ -29,12 +29,16 @@ export const LoginPage: React.FC<{
   return (
     <div className="ed-shell">
       <header className="ed-topbar">
-        <div className="ed-topbar-inner">
+        <div className="ed-topbar-inner is-minimal">
           <button type="button" className="ed-brand" onClick={onGoPublic}>
-            <EditorialMark size={18} />
-            <span>AI Eval Agenda</span>
+            <EditorialMark size={34} />
+            <span className="ed-brand-divider" aria-hidden="true" />
+            <span className="ed-brand-wordmark">
+              <span>AI EVALUATION</span>
+              <span>EDITORIAL</span>
+            </span>
           </button>
-          <button type="button" className="ed-btn is-ghost is-sm" onClick={onGoPublic}>
+          <button type="button" className="ed-btn is-sm" onClick={onGoPublic}>
             ← Back to Public Site
           </button>
         </div>

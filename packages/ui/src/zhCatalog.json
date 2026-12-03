@@ -4,6 +4,16 @@
 
   "brand.name": "AI 评测研究议程",
   "brand.homeTitle": "返回开放问题首页",
+  "brand.line1": "AI EVALUATION",
+  "brand.line2": "人工智能评测",
+  "brand.line3": "研究议程平台",
+
+  "hero.title": "人工智能评测中的开放问题",
+  "hero.italicSub": "探索参与式治理与影子研究议程的分野",
+  "hero.lead": "谁来决定人工智能评测下一步应当研究什么？一个锚定论文锁定术语、规范性变更理由与零缺口数值复现的人类主导开放协作平台。",
+  "hero.submitProposal": "提交议程提案",
+  "hero.readPaper": "返回研究议程主站",
+  "footer.mainSite": "AI Evaluation Programme 主站",
 
   "nav.problems": "开放问题",
   "nav.challenges": "具体挑战",

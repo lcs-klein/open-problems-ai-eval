@@ -7,6 +7,7 @@ import type {
   StoredProposal,
 } from '@opae/core';
 import {
+  ArrowUpRightIcon,
   ChevronDownIcon,
   EditorialMark,
   LanguageToggle,
@@ -552,12 +553,44 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
             }}
             title={t('brand.homeTitle', 'Back to Open Problems home')}
           >
-            <EditorialMark size={18} />
-            <span>{t('brand.name', 'AI Eval Agenda')}</span>
+            <EditorialMark size={40} />
+            <span className="ed-brand-divider" aria-hidden="true" />
+            <span className="ed-brand-wordmark">
+              <span>{t('brand.line1', 'AI')}</span>
+              <span>{t('brand.line2', 'EVALUATION')}</span>
+              <span>{t('brand.line3', 'PROGRAMME')}</span>
+            </span>
           </button>
 
-          <div className="ed-topbar-actions">
-            {currentUser?.role === 'admin' && (
+          <div className="ed-topbar-right">
+            <nav className="ed-topbar-links" aria-label="Primary navigation">
+              {navItems.map((item) => {
+                const lockedTab = !isAuthenticated && item.id !== 'problems';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="ed-topbar-link"
+                    aria-current={tab === item.id ? 'page' : undefined}
+                    onClick={() => {
+                      if (item.id === 'problems') {
+                        setProblemFilterMode('all');
+                      }
+                      navigateTab(item.id, item.label);
+                    }}
+                  >
+                    <span>{item.label}</span>
+                    {item.count !== undefined && (
+                      <span className="ed-topbar-link-count">{item.count}</span>
+                    )}
+                    {lockedTab && <LockIcon size={11} className="ed-tab-lock-icon" />}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="ed-topbar-actions">
+              {currentUser?.role === 'admin' && (
               <button
                 type="button"
                 className="ed-btn is-ghost is-sm ed-topbar-editorial"
@@ -712,76 +745,90 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
               </button>
             )}
 
-            <LanguageToggle />
+              <LanguageToggle />
+            </div>
           </div>
         </div>
       </header>
 
-      <main className="ed-container">
-        <section className="ed-masthead is-centered">
-          <div className="ed-eyebrow">
-            <span className="ed-eyebrow-dot" aria-hidden="true" />
-            <span>
-              {t(
-                'masthead.eyebrow',
-                'Participatory Research Agenda · Human Moderator Governance · '
-              )}
-              <span className="ed-mono">{bundle.participation.current_version}</span>
-            </span>
-          </div>
-          <h1 className="ed-lead">
-            <strong>
-              {isZh
-                ? t('masthead.title', 'Open Problems in AI Evaluation.')
-                : `${bundle.project.title || 'Open Problems in AI Evaluation'}.`}
-            </strong>{' '}
-            {isZh
-              ? t(
-                  'masthead.subtitle',
-                  'A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'
-                )
-              : bundle.project.subtitle ||
-                'A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'}
-          </h1>
-        </section>
+      <section className={`ed-hero ${tab !== 'problems' ? 'is-compact' : ''}`}>
+        <div className="ed-hero-inner">
+          {tab === 'problems' ? (
+            <>
+              <div className="ed-hero-meta-row">
+                <span>
+                  {t(
+                    'masthead.eyebrow',
+                    'Participatory Research Agenda · Human Moderator Governance · '
+                  )}
+                  <span className="ed-mono">{bundle.participation.current_version}</span>
+                </span>
+                <span className="ed-hero-meta-date ed-mono">
+                  Schema v{bundle.schema_version} · {totalOpenProblems}{' '}
+                  {t('nav.problems', 'Open Problems')}
+                </span>
+              </div>
 
-        <nav className="ed-masthead-tabs" aria-label="Primary navigation">
-          {navItems.map((item) => {
-            const lockedTab = !isAuthenticated && item.id !== 'problems';
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="ed-masthead-tab"
-                aria-current={tab === item.id ? 'page' : undefined}
-                onClick={() => {
-                  if (item.id === 'problems') {
-                    setProblemFilterMode('all');
-                  }
-                  navigateTab(item.id, item.label);
-                }}
-              >
-                <span>{item.label}</span>
-                {item.count !== undefined && (
-                  <span className="ed-masthead-tab-count">{item.count}</span>
-                )}
-                {lockedTab && <LockIcon size={11} className="ed-tab-lock-icon" />}
-              </button>
-            );
-          })}
-        </nav>
+              <div className="ed-hero-grid">
+                <div className="ed-hero-copy">
+                  <h1 className="ed-hero-title">
+                    {isZh
+                      ? t('hero.title', 'Open Problems in AI Evaluation')
+                      : bundle.project.title || 'Open Problems in AI Evaluation'}
+                  </h1>
+                  <p className="ed-hero-subtitle">
+                    {t(
+                      'hero.italicSub',
+                      'Exploring Participatory vs Shadow Research Agendas'
+                    )}
+                  </p>
+                  <p className="ed-hero-lead">
+                    {isZh
+                      ? t(
+                          'hero.lead',
+                          'Who decides what AI evaluation should work on next? A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'
+                        )
+                      : bundle.project.subtitle ||
+                        'Who decides what AI evaluation should work on next? A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'}
+                  </p>
+                </div>
 
-        {tab !== 'problems' && (
-          <header className="ed-tab-intro">
-            <div>
-              <h2 className="ed-tab-intro-title">{compactHeadings[tab].title}</h2>
-              <p className="ed-small ed-muted" style={{ marginTop: '3px' }}>
-                {compactHeadings[tab].subtitle}
-              </p>
+                <div className="ed-hero-ctas">
+                  <button
+                    type="button"
+                    className="ed-hero-pill is-sage"
+                    onClick={() => handleOpenProposal(null)}
+                  >
+                    <PlusIcon size={15} />
+                    <span>{t('hero.submitProposal', 'Submit a proposal')}</span>
+                  </button>
+                  <a
+                    href="https://ai-evaluation.org/research-agenda"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ed-hero-pill is-outline"
+                  >
+                    <span>{t('hero.readPaper', 'Research Agenda')}</span>
+                    <ArrowUpRightIcon size={15} />
+                  </a>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="ed-hero-compact-row">
+              <div>
+                <h1 className="ed-hero-compact-title">{compactHeadings[tab].title}</h1>
+                <p className="ed-hero-compact-sub">{compactHeadings[tab].subtitle}</p>
+              </div>
+              <span className="ed-hero-meta-date ed-mono">
+                {bundle.participation.current_version}
+              </span>
             </div>
-          </header>
-        )}
+          )}
+        </div>
+      </section>
 
+      <main className="ed-container">
         <div>
           {tab === 'problems' && (
             <OpenProblemsTab
@@ -911,7 +958,17 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
             'Open Problems in AI Evaluation · Live Participatory Platform (Sanitized Public Edition)'
           )}
         </span>
-        <div className="ed-inline" style={{ gap: '12px' }}>
+        <div className="ed-inline" style={{ gap: '14px', flexWrap: 'wrap' }}>
+          <a
+            href="https://ai-evaluation.org/research-agenda"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ed-inline"
+            style={{ gap: '4px' }}
+          >
+            <span>{t('footer.mainSite', 'AI Evaluation Programme')}</span>
+            <ArrowUpRightIcon size={12} />
+          </a>
           {currentUser?.role === 'admin' && (
             <button type="button" className="ed-btn is-ghost is-sm" onClick={onGoAdmin}>
               {t('auth.adminWorkbench', 'Admin Workbench')}

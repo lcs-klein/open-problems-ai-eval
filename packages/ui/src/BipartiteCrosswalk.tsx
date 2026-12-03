@@ -124,11 +124,11 @@ export const BipartiteCrosswalk: React.FC<BipartiteCrosswalkProps> = ({
   }, [scrollTrigger]);
 
   const strokeFor = (l: LineSpec) => {
-    if (l.kind === 'deleted') return '#A63A32';
-    if (l.kind === 'added') return '#3D6B52';
-    if (l.kind === 'modified') return '#C96442';
-    if (l.highlighted) return '#141413';
-    return l.kind === 'related' ? '#A8A59D' : '#5C5A55';
+    if (l.kind === 'deleted') return 'var(--ed-del, #8f2d38)';
+    if (l.kind === 'added') return 'var(--ed-add, #2d5e45)';
+    if (l.kind === 'modified') return 'var(--ed-accent, #5b1f3a)';
+    if (l.highlighted) return 'var(--ed-ink, #051e32)';
+    return l.kind === 'related' ? 'var(--ed-border-strong, #aebac4)' : 'var(--ed-ink-muted, #4c5e6b)';
   };
 
   return (
