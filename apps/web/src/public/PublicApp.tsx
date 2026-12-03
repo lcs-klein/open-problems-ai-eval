@@ -19,6 +19,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   ShieldIcon,
+  SlidingUnderlineNav,
   Toast,
   useLocale,
 } from '@opae/ui';
@@ -64,7 +65,10 @@ function parseHash(): { tab: TabId; itemId?: string; problemFilter?: string } {
   };
 }
 
-const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
+const PublicAppShell: React.FC<{
+  onGoAdmin: () => void;
+  onPreloadAdmin?: () => void;
+}> = ({ onGoAdmin, onPreloadAdmin }) => {
   const { t, isZh } = useLocale();
   const initialRoute = parseHash();
 
@@ -106,6 +110,15 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerPrefill, setDrawerPrefill] = useState<OnlineProposalPrefill | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [lastCompactTab, setLastCompactTab] = useState<Exclude<TabId, 'problems'>>(
+    initialRoute.tab !== 'problems' ? initialRoute.tab : 'challenges'
+  );
+
+  useEffect(() => {
+    if (tab !== 'problems') {
+      setLastCompactTab(tab);
+    }
+  }, [tab]);
 
   const isAuthenticated = Boolean(currentUser);
   const isPreviewLocked = !isAuthenticated || accessLevel === 'preview';
@@ -392,6 +405,12 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
     },
   };
 
+  const scrollTopForTabSwitch = () => {
+    if (window.scrollY > 90) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const navigateTab = (next: TabId, label?: string) => {
     if (!isAuthenticated && next !== 'problems') {
       openAuthPrompt(
@@ -400,6 +419,9 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
         })
       );
       return;
+    }
+    if (next !== tab) {
+      scrollTopForTabSwitch();
     }
     setTab(next);
     if (next === 'challenges') {
@@ -426,6 +448,9 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
       );
       return;
     }
+    if (tab !== 'problems') {
+      scrollTopForTabSwitch();
+    }
     setFocusedProblemId(problemId);
     setProblemFilterMode('all');
     setTab('problems');
@@ -441,6 +466,8 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
       );
       return;
     }
+    setFocusedProblemId('');
+    scrollTopForTabSwitch();
     setChallengeProblemFilter(problemId);
     setTab('challenges');
     syncHash(`challenges?problem=${encodeURIComponent(problemId)}`);
@@ -455,6 +482,8 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
       );
       return;
     }
+    setFocusedProblemId('');
+    scrollTopForTabSwitch();
     setFocusedSourceId(sourceId);
     setTab('sources');
     syncHash(`sources/${encodeURIComponent(sourceId)}`);
@@ -483,6 +512,8 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
       );
       return;
     }
+    setFocusedProblemId('');
+    scrollTopForTabSwitch();
     setReviewTargetId(problemId);
     setTab('governance');
     syncHash('governance');
@@ -563,7 +594,11 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
           </button>
 
           <div className="ed-topbar-right">
-            <nav className="ed-topbar-links" aria-label="Primary navigation">
+            <SlidingUnderlineNav
+              className="ed-topbar-links"
+              ariaLabel="Primary navigation"
+              activeKey={tab}
+            >
               {navItems.map((item) => {
                 const lockedTab = !isAuthenticated && item.id !== 'problems';
                 return (
@@ -587,7 +622,7 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
                   </button>
                 );
               })}
-            </nav>
+            </SlidingUnderlineNav>
 
             <div className="ed-topbar-actions">
               {currentUser?.role === 'admin' && (
@@ -595,6 +630,8 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
                 type="button"
                 className="ed-btn is-ghost is-sm ed-topbar-editorial"
                 onClick={onGoAdmin}
+                onMouseEnter={onPreloadAdmin}
+                onFocus={onPreloadAdmin}
                 title={t('auth.adminWorkbench', 'Admin Workbench')}
                 aria-label={t('auth.adminWorkbench', 'Admin Workbench')}
               >
@@ -752,9 +789,12 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
       </header>
 
       <section className={`ed-hero ${tab !== 'problems' ? 'is-compact' : ''}`}>
-        <div className="ed-hero-inner">
-          {tab === 'problems' ? (
-            <>
+        <div
+          className={`ed-hero-collapse ${tab !== 'problems' ? 'is-collapsed' : ''}`}
+          aria-hidden={tab !== 'problems'}
+        >
+          <div className="ed-hero-collapse-inner">
+            <div className="ed-hero-inner">
               <div className="ed-hero-meta-row">
                 <span>
                   {t(
@@ -797,6 +837,7 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
                   <button
                     type="button"
                     className="ed-hero-pill is-sage"
+                    tabIndex={tab === 'problems' ? 0 : -1}
                     onClick={() => handleOpenProposal(null)}
                   >
                     <PlusIcon size={15} />
@@ -807,29 +848,46 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
                     target="_blank"
                     rel="noopener noreferrer"
                     className="ed-hero-pill is-outline"
+                    tabIndex={tab === 'problems' ? 0 : -1}
                   >
                     <span>{t('hero.readPaper', 'Research Agenda')}</span>
                     <ArrowUpRightIcon size={15} />
                   </a>
                 </div>
               </div>
-            </>
-          ) : (
-            <div className="ed-hero-compact-row">
-              <div>
-                <h1 className="ed-hero-compact-title">{compactHeadings[tab].title}</h1>
-                <p className="ed-hero-compact-sub">{compactHeadings[tab].subtitle}</p>
-              </div>
-              <span className="ed-hero-meta-date ed-mono">
-                {bundle.participation.current_version}
-              </span>
             </div>
-          )}
+          </div>
+        </div>
+
+        <div
+          className={`ed-hero-collapse ${tab === 'problems' ? 'is-collapsed' : ''}`}
+          aria-hidden={tab === 'problems'}
+        >
+          <div className="ed-hero-collapse-inner">
+            <div className="ed-hero-inner is-compact-pad">
+              <div
+                key={tab !== 'problems' ? tab : lastCompactTab}
+                className="ed-hero-compact-row ed-hero-compact-anim"
+              >
+                <div>
+                  <h1 className="ed-hero-compact-title">
+                    {compactHeadings[tab !== 'problems' ? tab : lastCompactTab].title}
+                  </h1>
+                  <p className="ed-hero-compact-sub">
+                    {compactHeadings[tab !== 'problems' ? tab : lastCompactTab].subtitle}
+                  </p>
+                </div>
+                <span className="ed-hero-meta-date ed-mono">
+                  {bundle.participation.current_version}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <main className="ed-container">
-        <div>
+      <main className="ed-container ed-portal-stage">
+        <div key={tab} className="ed-tab-stage">
           {tab === 'problems' && (
             <OpenProblemsTab
               bundle={bundle}
@@ -857,6 +915,7 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
               isPreviewLocked={isPreviewLocked}
               totalProblemsCount={totalOpenProblems}
               onRequireAuth={(reason) => openAuthPrompt(reason ?? null, 'login')}
+              suspendDetailModal={drawerOpen}
             />
           )}
           {tab === 'challenges' && isAuthenticated && (
@@ -983,8 +1042,11 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   );
 };
 
-export const PublicApp: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => (
+export const PublicApp: React.FC<{
+  onGoAdmin: () => void;
+  onPreloadAdmin?: () => void;
+}> = ({ onGoAdmin, onPreloadAdmin }) => (
   <LocaleProvider>
-    <PublicAppShell onGoAdmin={onGoAdmin} />
+    <PublicAppShell onGoAdmin={onGoAdmin} onPreloadAdmin={onPreloadAdmin} />
   </LocaleProvider>
 );

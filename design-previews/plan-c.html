@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plan C · Refined Institutional — Open Problems in AI Evaluation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Sans+SC:wght@400;500&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       PLAN C: Refined Institutional (Layered Warm Stone + Deep Navy + Dark Plum)
+       Balances Institutional Gravitas with Structured Data & Governance Hierarchy
+       ========================================================================== */
+    :root {
+      --bg-topbar: #FFFFFF;
+      --bg-hero: #051C2C;
+      --bg-hero-panel: #0B273A;
+      --bg-canvas: #F4F3EF;
+      --bg-surface: #FFFFFF;
+      --bg-rail: #ECEAE3;
+      --ink-primary: #051C2C;
+      --ink-body: #22303A;
+      --ink-muted: #5C6870;
+      --accent-sage: #A3BCA9;
+      --accent-sage-hover: #8FA996;
+      --accent-plum: #5B1F3A;
+      --accent-plum-bg: #F6ECF0;
+      --accent-plum-border: #D9BDC9;
+      --border-hairline: #DCDAD2;
+      --font-serif: 'Newsreader', 'Noto Serif SC', Georgia, serif;
+      --font-sans: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-canvas);
+      color: var(--ink-body);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    /* Topbar */
+    .topbar {
+      background: var(--bg-topbar);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .topbar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 16px 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      text-decoration: none;
+      color: var(--ink-primary);
+      flex-shrink: 0;
+    }
+    .brand-divider { width: 1px; height: 34px; background: var(--border-hairline); }
+    .brand-wordmark {
+      display: flex;
+      flex-direction: column;
+      font-family: var(--font-serif);
+      font-size: 12.5px;
+      line-height: 1.2;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .brand-wordmark .mid { color: var(--accent-plum); }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .nav-link {
+      background: none;
+      border: none;
+      padding: 6px 0;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      border-bottom: 2px solid transparent;
+    }
+    .nav-link:hover { color: var(--ink-primary); }
+    .nav-link.is-current {
+      color: var(--ink-primary);
+      font-weight: 600;
+      border-bottom-color: var(--accent-plum);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .version-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      background: var(--accent-plum-bg);
+      color: var(--accent-plum);
+      border: 1px solid var(--accent-plum-border);
+      font-weight: 600;
+    }
+    .util-btn {
+      background: transparent;
+      border: 1px solid var(--border-hairline);
+      border-radius: 9999px;
+      padding: 6px 14px;
+      font-size: 12.5px;
+      color: var(--ink-primary);
+    }
+    .util-btn:hover { border-color: var(--ink-primary); }
+
+    /* Hero: Compact Deep Navy Band + Right Institutional Snapshot Module */
+    .hero {
+      background: var(--bg-hero);
+      color: #FFFFFF;
+      padding: 40px 36px 48px;
+      border-bottom: 4px solid var(--accent-plum);
+    }
+    .hero-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
+      gap: 40px;
+      align-items: center;
+    }
+    .hero-kicker {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+      font-size: 11.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-sage);
+      margin-bottom: 14px;
+    }
+    .hero-title {
+      margin: 0 0 14px;
+      font-family: var(--font-serif);
+      font-size: clamp(34px, 4.2vw, 52px);
+      font-weight: 400;
+      line-height: 1.08;
+      letter-spacing: -0.015em;
+    }
+    .hero-subtitle {
+      margin: 0 0 14px;
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: clamp(19px, 2.1vw, 23px);
+      color: #E2ECE7;
+    }
+    .hero-lead {
+      margin: 0;
+      max-width: 60ch;
+      font-size: 14px;
+      color: #C0D0DA;
+      line-height: 1.62;
+    }
+
+    /* Right Institutional Snapshot Panel (Zero blur/glow, strict 1px discipline) */
+    .hero-panel {
+      background: var(--bg-hero-panel);
+      border: 1px solid #1C3D52;
+      padding: 22px 24px;
+    }
+    .hero-panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid #1C3D52;
+      font-size: 11.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #9FB4C2;
+    }
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .hero-stat-val {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      line-height: 1.1;
+      color: #FFFFFF;
+    }
+    .hero-stat-lbl {
+      font-size: 12px;
+      color: #A8BCC9;
+    }
+    .hero-panel-ctas {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn-pill-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-sage);
+      color: var(--ink-primary);
+      border: 1px solid var(--accent-sage);
+      border-radius: 9999px;
+      padding: 11px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .btn-pill-primary:hover { background: var(--accent-sage-hover); }
+    .btn-pill-outline-light {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      color: #FFFFFF;
+      border: 1px solid rgba(163, 188, 169, 0.7);
+      border-radius: 9999px;
+      padding: 11px 18px;
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .btn-pill-outline-dark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      color: var(--ink-primary);
+      border: 1px solid var(--ink-primary);
+      border-radius: 9999px;
+      padding: 11px 20px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    /* Layered Warm Stone Workspace */
+    .main-wrap {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 36px 36px 76px;
+      display: grid;
+      grid-template-columns: 264px minmax(0, 1fr);
+      gap: 32px;
+      align-items: start;
+    }
+
+    /* Left Rail on Warm Stone Secondary Layer */
+    .sidebar-rail {
+      background: var(--bg-rail);
+      border: 1px solid var(--border-hairline);
+      padding: 20px;
+    }
+    .sidebar-section + .sidebar-section {
+      margin-top: 24px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border-hairline);
+    }
+    .sidebar-heading {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--ink-muted);
+      margin-bottom: 10px;
+    }
+    .filter-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .filter-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border: none;
+      border-left: 2.5px solid transparent;
+      background: transparent;
+      font-size: 13.5px;
+      color: var(--ink-body);
+      text-align: left;
+    }
+    .filter-item:hover { background: rgba(255, 255, 255, 0.65); }
+    .filter-item.is-active {
+      background: #FFFFFF;
+      border-left-color: var(--accent-plum);
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+    .filter-label-wrap { display: inline-flex; align-items: center; gap: 8px; }
+    .cat-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-plum);
+      font-weight: 600;
+      width: 14px;
+    }
+    .filter-count {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+
+    /* Structured Content Module */
+    .content-module {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+    }
+    .module-header {
+      padding: 20px 24px 16px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .feed-toolbar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .search-input {
+      flex: 1;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+    .search-input:focus {
+      outline: none;
+      background: #FFFFFF;
+      border-color: var(--ink-primary);
+    }
+    .mobile-filter-btn {
+      display: none;
+      background: #FFFFFF;
+      border: 1px solid var(--ink-primary);
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .feed-meta-bar {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .problem-item {
+      padding: 22px 24px;
+      border-bottom: 1px solid var(--border-hairline);
+      cursor: pointer;
+      transition: background 120ms ease;
+    }
+    .problem-item:last-child { border-bottom: none; }
+    .problem-item:hover { background: #FAF9F6; }
+    .problem-item.is-selected {
+      background: #FBF7F9;
+      box-shadow: inset 3px 0 0 var(--accent-plum);
+    }
+    .problem-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .problem-codes {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink-muted);
+    }
+    .mono-id {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--ink-primary);
+      background: var(--bg-canvas);
+      padding: 2px 7px;
+      border: 1px solid var(--border-hairline);
+    }
+    .mono-sec { font-family: var(--font-mono); }
+    .problem-tags { display: inline-flex; gap: 6px; }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 9999px;
+      letter-spacing: 0.02em;
+    }
+    .badge-human {
+      background: #E5EFE7;
+      color: #1A402A;
+    }
+    .badge-plum {
+      background: var(--accent-plum-bg);
+      color: var(--accent-plum);
+      border: 1px solid var(--accent-plum-border);
+    }
+    .badge-neutral {
+      background: var(--bg-canvas);
+      color: var(--ink-muted);
+    }
+    .problem-title {
+      margin: 0 0 8px;
+      font-family: var(--font-serif);
+      font-size: 21.5px;
+      font-weight: 500;
+      line-height: 1.28;
+      color: var(--ink-primary);
+    }
+    .problem-desc {
+      margin: 0 0 12px;
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--ink-body);
+    }
+    .problem-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .inspect-link { color: var(--accent-plum); font-weight: 600; }
+
+    /* Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 28, 44, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease;
+      z-index: 90;
+    }
+    .drawer-backdrop.is-open { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(520px, 100vw);
+      background: #FFFFFF;
+      border-left: 3px solid var(--accent-plum);
+      transform: translateX(100%);
+      transition: transform 220ms ease;
+      z-index: 100;
+      padding: 28px 30px;
+      overflow-y: auto;
+    }
+    .drawer.is-open { transform: translateX(0); }
+    .drawer-head { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+    .drawer-close {
+      background: transparent;
+      border: 1px solid var(--border-hairline);
+      border-radius: 9999px;
+      padding: 6px 14px;
+      font-size: 12.5px;
+    }
+    .drawer-kicker { display: flex; gap: 8px; font-size: 12.5px; color: var(--ink-muted); margin-bottom: 10px; }
+    .drawer-title { font-family: var(--font-serif); font-size: 27px; font-weight: 500; color: var(--ink-primary); margin: 0 0 14px; line-height: 1.22; }
+    .drawer-desc { font-size: 14.5px; line-height: 1.68; margin: 0 0 22px; }
+    .drawer-meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      padding: 16px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      margin: 0 0 22px;
+    }
+    .drawer-meta-grid dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); margin-bottom: 4px; }
+    .drawer-meta-grid dd { margin: 0; font-size: 13.5px; color: var(--ink-primary); font-weight: 500; }
+    .drawer-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+    .footer {
+      background: var(--bg-hero);
+      color: #B6C7D2;
+      padding: 30px 36px;
+      font-size: 12.5px;
+    }
+    .footer-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    @media (max-width: 900px) {
+      .topbar-inner { padding: 12px 18px; }
+      .nav-links, .version-pill { display: none; }
+      .hero { padding: 26px 18px 34px; }
+      .hero-inner { grid-template-columns: 1fr; gap: 24px; }
+      .hero-panel-ctas { grid-template-columns: 1fr; }
+      .main-wrap { grid-template-columns: 1fr; padding: 20px 18px 48px; gap: 18px; }
+      .sidebar { display: none; }
+      .sidebar.is-mobile-open { display: block; }
+      .mobile-filter-btn { display: inline-flex; }
+      .module-header, .problem-item { padding: 16px 18px; }
+      .footer { padding: 24px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand">
+        <svg width="40" height="40" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+          <circle cx="28" cy="28" r="24" stroke="#051C2C" stroke-width="1.8" />
+          <circle cx="24" cy="24" r="14" stroke="#5B1F3A" stroke-width="1.6" />
+          <circle cx="35" cy="34" r="10" stroke="#051C2C" stroke-width="1.5" />
+        </svg>
+        <span class="brand-divider"></span>
+        <span class="brand-wordmark">
+          <span data-i18n="brandTop">AI</span>
+          <span class="mid" data-i18n="brandMid">EVALUATION</span>
+          <span data-i18n="brandBot">AGENDA</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <button type="button" class="nav-link is-current" data-i18n="nav.problems">Open Problems</button>
+        <button type="button" class="nav-link" data-i18n="nav.challenges">Challenges</button>
+        <button type="button" class="nav-link" data-i18n="nav.sources">Sources</button>
+        <button type="button" class="nav-link" data-i18n="nav.methods">Methodology</button>
+        <button type="button" class="nav-link" data-i18n="nav.governance">Governance</button>
+        <button type="button" class="nav-link" data-i18n="nav.versions">Versions</button>
+      </nav>
+
+      <div class="nav-actions">
+        <span class="version-pill">v1 · Live</span>
+        <button type="button" class="util-btn" data-i18n="signIn">Sign In</button>
+        <button type="button" class="util-btn" id="lang-toggle">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="hero" id="top">
+    <div class="hero-inner">
+      <div>
+        <div class="hero-kicker">
+          <span>Participatory Governance</span>
+          <span>·</span>
+          <span id="hero-date">November 10, 2026</span>
+        </div>
+        <h1 class="hero-title" data-i18n="heroTitle">Open Problems in AI Evaluation</h1>
+        <p class="hero-subtitle" data-i18n="heroSubtitle">Exploring Participatory vs Shadow Research Agendas</p>
+        <p class="hero-lead" data-i18n="heroLead">A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.</p>
+      </div>
+
+      <div class="hero-panel">
+        <div class="hero-panel-head">
+          <span>Agenda Snapshot</span>
+          <span class="mono-sec">screening-v1</span>
+        </div>
+        <div class="hero-stats">
+          <div>
+            <div class="hero-stat-val">48</div>
+            <div class="hero-stat-lbl" data-i18n="nav.problems">Open Problems</div>
+          </div>
+          <div>
+            <div class="hero-stat-val">60</div>
+            <div class="hero-stat-lbl" data-i18n="nav.challenges">Challenges</div>
+          </div>
+          <div>
+            <div class="hero-stat-val">28</div>
+            <div class="hero-stat-lbl" data-i18n="nav.sources">Sources</div>
+          </div>
+          <div>
+            <div class="hero-stat-val">15</div>
+            <div class="hero-stat-lbl" data-i18n="filterNeedsWhy">Needs Rationale</div>
+          </div>
+        </div>
+        <div class="hero-panel-ctas">
+          <a href="#agenda-feed" class="btn-pill-primary" data-i18n="newProposal">New Proposal</a>
+          <a href="#agenda-feed" class="btn-pill-outline-light" data-i18n="heroSecondaryCta">Read Methodology</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="main-wrap" id="agenda-feed">
+    <aside class="sidebar" id="filter-sidebar">
+      <div class="sidebar-rail">
+        <div class="sidebar-section">
+          <div class="sidebar-heading" data-i18n="sidebarCats">Categories</div>
+          <div class="filter-list" id="cat-list"></div>
+        </div>
+        <div class="sidebar-section">
+          <div class="sidebar-heading" data-i18n="sidebarGov">Governance &amp; Provenance</div>
+          <div class="filter-list" id="gov-list"></div>
+        </div>
+      </div>
+    </aside>
+
+    <section class="content-module" aria-label="Open Problems Module">
+      <div class="module-header">
+        <div class="feed-toolbar">
+          <input type="search" id="search-input" class="search-input" placeholder="Search open problems by ID, manuscript §, title, or keyword..." />
+          <button type="button" id="mobile-filter-btn" class="mobile-filter-btn">Filters</button>
+        </div>
+        <div class="feed-meta-bar">
+          <span id="result-count">Showing 14 of 48 Open Problems</span>
+          <span data-i18n="tierHint">Tier 2 · Aligned with manuscript</span>
+        </div>
+      </div>
+      <div id="feed-list"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span data-i18n="footerLeft">Open Problems in AI Evaluation · Live Participatory Platform (Sanitized Public Edition)</span>
+      <span class="mono-sec" data-i18n="footerRight">Schema v2 · screening-2026-11-11-v1</span>
+    </div>
+  </footer>
+
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="drawer" id="detail-drawer">
+    <div class="drawer-head">
+      <button type="button" class="drawer-close" id="drawer-close" data-i18n="drawerClose">Close</button>
+    </div>
+    <div id="drawer-body"></div>
+  </aside>
+
+  <script src="./data.js"></script>
+  <script>window.initOpaePreview();</script>
+</body>
+</html>

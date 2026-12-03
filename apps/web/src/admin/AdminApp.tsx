@@ -7,7 +7,13 @@ import type {
   ProblemEdit,
   ReleaseRecord,
 } from '@opae/core';
-import { EditorialMark, LockIcon, RotateCcwIcon, Toast } from '@opae/ui';
+import {
+  EditorialMark,
+  LockIcon,
+  RotateCcwIcon,
+  SlidingUnderlineNav,
+  Toast,
+} from '@opae/ui';
 import { CompareTab } from '../../../internal/src/CompareTab';
 import {
   ResearchAgendaTab,
@@ -33,6 +39,15 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [tab, setTab] = useState<AdminTab>('queue');
+
+  const switchAdminTab = useCallback((next: AdminTab) => {
+    setTab((prev) => {
+      if (prev !== next && window.scrollY > 90) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return next;
+    });
+  }, []);
 
   const [queue, setQueue] = useState<ModerationQueueResponse | null>(null);
   const [crosswalk, setCrosswalk] = useState<InternalCrosswalkResponse['bundle'] | null>(null);
@@ -260,7 +275,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
           <button
             type="button"
             className="ed-brand"
-            onClick={() => setTab('queue')}
+            onClick={() => switchAdminTab('queue')}
             title="Editorial Workbench home"
           >
             <EditorialMark size={34} />
@@ -271,7 +286,11 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
             </span>
           </button>
 
-          <nav className="ed-nav" aria-label="Editorial workspace navigation">
+          <SlidingUnderlineNav
+            className="ed-nav"
+            ariaLabel="Editorial workspace navigation"
+            activeKey={tab}
+          >
             {(
               [
                 ['queue', pendingTotal > 0 ? `Moderation (${pendingTotal})` : 'Moderation'],
@@ -288,12 +307,12 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
                 type="button"
                 className="ed-nav-pill"
                 aria-current={tab === id ? 'page' : undefined}
-                onClick={() => setTab(id)}
+                onClick={() => switchAdminTab(id)}
               >
                 {label}
               </button>
             ))}
-          </nav>
+          </SlidingUnderlineNav>
 
           <div className="ed-topbar-actions">
             <button
@@ -315,7 +334,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
         </div>
       </header>
 
-      <main className="ed-container">
+      <main className="ed-container ed-portal-stage">
         {dataError && (
           <div className="ed-notice is-accent" style={{ marginBottom: '16px' }}>
             <span>{dataError}</span>
@@ -333,7 +352,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
           queue &&
           crosswalk &&
           compatInternalBundle && (
-            <>
+            <div key={tab} className="ed-tab-stage">
               <header className="ed-compact-header">
                 <div>
                   <span className="ed-section-label">
@@ -376,7 +395,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
                   focusProblemRequest={focusProblemRequest}
                   onJumpToEdit={(id, fixTerms = false) => {
                     setEditRequest({ id, fixTerms, newMode: false, nonce: Date.now() });
-                    setTab('rubric');
+                    switchAdminTab('rubric');
                   }}
                   onToggleDelete={(id) => void handleRetireProblem(id)}
                 />
@@ -394,7 +413,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
                   onOpenProblem={(id) => {
                     setCompareOnlyTermAlerts(false);
                     setFocusProblemRequest({ id, nonce: Date.now() });
-                    setTab('compare');
+                    switchAdminTab('compare');
                   }}
                 />
               )}
@@ -421,7 +440,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
               )}
 
               {tab === 'team' && <AccountsAuditTab user={user} onNotify={setToast} />}
-            </>
+            </div>
           )
         )}
       </main>

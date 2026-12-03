@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/libre-baskerville/400.css';
 import '@fontsource/libre-baskerville/400-italic.css';
@@ -9,15 +10,47 @@ import '@fontsource/inter/600.css';
 import '../../../packages/ui/src/styles.css';
 import { PublicApp } from './public/PublicApp';
 
-// Strict code-splitting: admin UI code loads only when visiting /admin*
-const AdminApp = lazy(() =>
-  import('./admin/AdminApp').then((m) => ({ default: m.AdminApp }))
-);
+let adminModulePromise: Promise<{ default: React.ComponentType<{ onGoPublic: () => void }> }> | null =
+  null;
+
+function loadAdminModule() {
+  if (!adminModulePromise) {
+    adminModulePromise = import('./admin/AdminApp').then((m) => ({ default: m.AdminApp }));
+  }
+  return adminModulePromise;
+}
+
+export function preloadAdminWorkbench(): void {
+  void loadAdminModule().catch(() => undefined);
+}
+
+// Strict code-splitting: admin UI code loads only when visiting /admin* (or preloaded by an admin)
+const AdminApp = lazy(loadAdminModule);
+
+type DocumentWithVT = Document & {
+  startViewTransition?: (cb: () => void) => unknown;
+};
 
 export function navigatePath(nextPath: string): void {
-  if (window.location.pathname !== nextPath) {
+  if (window.location.pathname === nextPath) return;
+
+  const commitNavigation = () => {
     window.history.pushState(null, '', nextPath);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.scrollTo({ top: 0 });
+    flushSync(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  };
+
+  const prefersReduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doc = document as DocumentWithVT;
+
+  if (!prefersReduced && typeof doc.startViewTransition === 'function') {
+    doc.startViewTransition(commitNavigation);
+  } else {
+    commitNavigation();
   }
 }
 
@@ -37,7 +70,7 @@ const RootRouter: React.FC = () => {
       <Suspense
         fallback={
           <div className="ed-shell">
-            <main className="ed-container" style={{ paddingTop: '64px' }}>
+            <main className="ed-container ed-portal-stage" style={{ paddingTop: '64px' }}>
               <div className="ed-panel">
                 <p className="ed-muted">Loading Editorial Workbench…</p>
               </div>
@@ -50,7 +83,12 @@ const RootRouter: React.FC = () => {
     );
   }
 
-  return <PublicApp onGoAdmin={() => navigatePath('/admin')} />;
+  return (
+    <PublicApp
+      onGoAdmin={() => navigatePath('/admin')}
+      onPreloadAdmin={preloadAdminWorkbench}
+    />
+  );
 };
 
 createRoot(document.getElementById('root')!).render(

@@ -143,6 +143,7 @@ export const OnlineInternalSourcesTab: React.FC<{
         </div>
       </div>
 
+      <div key={kind} className="ed-substage-enter">
       {kind === 'experts' && (
         <div className="ed-card-list">
           {(items as ExpertItem[]).map((ex) => (
@@ -254,6 +255,7 @@ export const OnlineInternalSourcesTab: React.FC<{
           </table>
         </div>
       )}
+      </div>
     </div>
   );
 };

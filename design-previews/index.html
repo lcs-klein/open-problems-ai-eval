@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Phase 1 Design Preview Switcher — Open Problems in AI Evaluation</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0F1720;
+      color: #FFFFFF;
+      overflow: hidden;
+    }
+    .switcher-bar {
+      height: 54px;
+      background: #051C2C;
+      border-bottom: 1px solid #1C394D;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .switcher-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .switcher-tag {
+      font-size: 11px;
+      background: #5B1F3A;
+      color: #F6ECF0;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      font-weight: 500;
+    }
+    .plan-tabs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .plan-btn {
+      background: transparent;
+      border: 1px solid rgba(163, 188, 169, 0.45);
+      color: #D2E0E8;
+      border-radius: 9999px;
+      padding: 6px 16px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 140ms ease;
+      white-space: nowrap;
+    }
+    .plan-btn:hover {
+      border-color: #A3BCA9;
+      color: #FFFFFF;
+    }
+    .plan-btn.is-active {
+      background: #A3BCA9;
+      border-color: #A3BCA9;
+      color: #051C2C;
+      font-weight: 600;
+    }
+    .viewport-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .vp-btn {
+      background: transparent;
+      border: 1px solid #2A495E;
+      color: #B4C7D3;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .vp-btn.is-active {
+      background: #14364D;
+      border-color: #A3BCA9;
+      color: #FFFFFF;
+    }
+    .open-link {
+      color: #A3BCA9;
+      font-size: 12px;
+      text-decoration: none;
+      margin-left: 6px;
+      white-space: nowrap;
+    }
+    .open-link:hover { text-decoration: underline; }
+
+    .stage {
+      height: calc(100vh - 54px);
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      background: #111C24;
+      overflow: auto;
+    }
+    .preview-frame {
+      border: none;
+      background: #FFFFFF;
+      width: 100%;
+      height: 100%;
+      transition: width 200ms ease;
+    }
+    .preview-frame.is-mobile {
+      width: 390px;
+      margin: 16px 0;
+      border: 1px solid #2A495E;
+      height: calc(100% - 32px);
+    }
+  </style>
+</head>
+<body>
+  <div class="switcher-bar">
+    <div class="switcher-brand">
+      <span>Phase 1 视觉预览对比</span>
+      <span class="switcher-tag">隔离预览</span>
+    </div>
+
+    <div class="plan-tabs" role="tablist">
+      <button type="button" class="plan-btn is-active" data-src="./plan-a.html">方案 A · 高保真复刻</button>
+      <button type="button" class="plan-btn" data-src="./plan-b.html">方案 B · 轻量阅读优先</button>
+      <button type="button" class="plan-btn" data-src="./plan-c.html">方案 C · 现代机构进阶</button>
+    </div>
+
+    <div class="viewport-controls">
+      <button type="button" class="vp-btn is-active" data-vp="desktop">桌面 1440px</button>
+      <button type="button" class="vp-btn" data-vp="mobile">移动 390px</button>
+      <a id="open-standalone" class="open-link" href="./plan-a.html" target="_blank" rel="noopener">新窗口打开 ↗</a>
+    </div>
+  </div>
+
+  <div class="stage">
+    <iframe id="preview-frame" class="preview-frame" src="./plan-a.html" title="Design Preview"></iframe>
+  </div>
+
+  <script>
+    const frame = document.getElementById('preview-frame');
+    const standalone = document.getElementById('open-standalone');
+    const planBtns = document.querySelectorAll('.plan-btn');
+    const vpBtns = document.querySelectorAll('.vp-btn');
+
+    planBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const src = btn.getAttribute('data-src');
+        planBtns.forEach((b) => b.classList.remove('is-active'));
+        btn.classList.add('is-active');
+        frame.src = src;
+        standalone.href = src;
+      });
+    });
+
+    vpBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const vp = btn.getAttribute('data-vp');
+        vpBtns.forEach((b) => b.classList.remove('is-active'));
+        btn.classList.add('is-active');
+        frame.classList.toggle('is-mobile', vp === 'mobile');
+      });
+    });
+  </script>
+</body>
+</html>

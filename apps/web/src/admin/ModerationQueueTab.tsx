@@ -240,6 +240,7 @@ export const ModerationQueueTab: React.FC<{
         </span>
       </div>
 
+      <div key={statusFilter} className="ed-stack ed-substage-enter">
       {/* 1. Community Proposals */}
       <section className="ed-panel ed-stack" style={{ gap: '12px' }}>
         <h2 className="ed-panel-title">
@@ -449,6 +450,7 @@ export const ModerationQueueTab: React.FC<{
           </div>
         )}
       </section>
+      </div>
 
       {/* One-Click Publish Drawer */}
       {activePublish && (

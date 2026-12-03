@@ -10,6 +10,7 @@ import {
   LanguageToggle,
   LocaleProvider,
   PlusIcon,
+  SlidingUnderlineNav,
   Toast,
   useLocale,
 } from '@opae/ui';
@@ -186,7 +187,16 @@ const OfflineAppShell: React.FC = () => {
     },
   };
 
+  const scrollTopForTabSwitch = () => {
+    if (window.scrollY > 90) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const navigateTab = (next: TabId) => {
+    if (next !== tab) {
+      scrollTopForTabSwitch();
+    }
     setTab(next);
     if (next === 'challenges') {
       setChallengeProblemFilter('');
@@ -216,6 +226,9 @@ const OfflineAppShell: React.FC = () => {
   };
 
   const handleOpenProblem = (problemId: string) => {
+    if (tab !== 'problems') {
+      scrollTopForTabSwitch();
+    }
     setFocusedProblemId(problemId);
     setProblemFilterMode('all');
     setTab('problems');
@@ -223,12 +236,16 @@ const OfflineAppShell: React.FC = () => {
   };
 
   const handleJumpToChallenge = (problemId: string) => {
+    setFocusedProblemId('');
+    scrollTopForTabSwitch();
     setChallengeProblemFilter(problemId);
     setTab('challenges');
     syncHash(`challenges?problem=${encodeURIComponent(problemId)}`);
   };
 
   const handleOpenSource = (sourceId: string) => {
+    setFocusedProblemId('');
+    scrollTopForTabSwitch();
     setFocusedSourceId(sourceId);
     setTab('sources');
     syncHash(`sources/${encodeURIComponent(sourceId)}`);
@@ -240,6 +257,8 @@ const OfflineAppShell: React.FC = () => {
   };
 
   const handleOpenReviewFor = (problemId: string) => {
+    setFocusedProblemId('');
+    scrollTopForTabSwitch();
     setReviewTargetId(problemId);
     setTab('governance');
     syncHash('governance');
@@ -338,7 +357,11 @@ const OfflineAppShell: React.FC = () => {
           </h1>
         </section>
 
-        <nav className="ed-masthead-tabs" aria-label="Primary navigation">
+        <SlidingUnderlineNav
+          className="ed-masthead-tabs"
+          ariaLabel="Primary navigation"
+          activeKey={tab}
+        >
           {navItems.map((item) => (
             <button
               key={item.id}
@@ -358,20 +381,20 @@ const OfflineAppShell: React.FC = () => {
               )}
             </button>
           ))}
-        </nav>
+        </SlidingUnderlineNav>
 
-        {tab !== 'problems' && (
-          <header className="ed-tab-intro">
-            <div>
-              <h2 className="ed-tab-intro-title">{compactHeadings[tab].title}</h2>
-              <p className="ed-small ed-muted" style={{ marginTop: '3px' }}>
-                {compactHeadings[tab].subtitle}
-              </p>
-            </div>
-          </header>
-        )}
+        <div key={tab} className="ed-tab-stage">
+          {tab !== 'problems' && (
+            <header className="ed-tab-intro">
+              <div>
+                <h2 className="ed-tab-intro-title">{compactHeadings[tab].title}</h2>
+                <p className="ed-small ed-muted" style={{ marginTop: '3px' }}>
+                  {compactHeadings[tab].subtitle}
+                </p>
+              </div>
+            </header>
+          )}
 
-        <div>
           {tab === 'problems' && (
             <OpenProblemsTab
               bundle={bundle}
@@ -387,6 +410,7 @@ const OfflineAppShell: React.FC = () => {
               onPropose={handleOpenProposal}
               onOpenReview={handleOpenReviewFor}
               onNotify={setToast}
+              suspendDetailModal={drawerOpen}
             />
           )}
           {tab === 'challenges' && (

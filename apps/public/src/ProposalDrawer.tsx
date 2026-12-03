@@ -15,6 +15,8 @@ import {
   TerminologyAlertsPanel,
   XIcon,
   applyTerminologyFixes,
+  useAnimatedPresence,
+  useBodyScrollLock,
   useLocale,
 } from '@opae/ui';
 
@@ -116,16 +118,16 @@ export const ProposalDrawer: React.FC<{
     }
   }, [draft]);
 
+  const { shouldRender, isClosing } = useAnimatedPresence(open);
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);
@@ -166,7 +168,7 @@ export const ProposalDrawer: React.FC<{
     [draft, bundle.terminology_rules, knownIds]
   );
 
-  if (!open) return null;
+  if (!shouldRender) return null;
 
   const markTouched = (field: string) =>
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
@@ -268,9 +270,9 @@ export const ProposalDrawer: React.FC<{
     : null;
 
   return (
-    <div className="ed-modal-backdrop" onClick={onClose}>
+    <div className={`ed-modal-backdrop ${isClosing ? 'is-closing' : ''}`} onClick={onClose}>
       <section
-        className="ed-modal-card"
+        className={`ed-modal-card ${isClosing ? 'is-closing' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={t('drawer.offlineTitle', 'Structured Agenda Proposal')}

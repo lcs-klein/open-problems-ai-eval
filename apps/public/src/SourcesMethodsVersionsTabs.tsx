@@ -9,6 +9,7 @@ import {
   FrontierChart,
   RotateCcwIcon,
   SearchIcon,
+  SlidingSubtabs,
   XIcon,
   useLocale,
   type ZhKey,
@@ -407,7 +408,7 @@ export const MethodsAuditTab: React.FC<{
   return (
     <div className="ed-stack">
       {/* Sub-navigation dividing reader intents cleanly */}
-      <div className="ed-subtabs" role="tablist" aria-label="Methodology sections">
+      <SlidingSubtabs ariaLabel="Methodology sections" activeKey={subTab}>
         <button
           type="button"
           role="tab"
@@ -453,11 +454,11 @@ export const MethodsAuditTab: React.FC<{
             )}
           </span>
         </button>
-      </div>
+      </SlidingSubtabs>
 
       {/* SUB-TAB 1: HOW IT WORKS */}
       {subTab === 'overview' && (
-        <div className="ed-stack" role="tabpanel" aria-label="How It Works">
+        <div className="ed-stack ed-substage-enter" role="tabpanel" aria-label="How It Works">
           <section className="ed-panel ed-stack" style={{ gap: '16px' }}>
             <div className="ed-between">
               <div>
@@ -668,7 +669,7 @@ export const MethodsAuditTab: React.FC<{
 
       {/* SUB-TAB 2: REPRODUCE & VERIFY */}
       {subTab === 'reproduce' && (
-        <div className="ed-stack" role="tabpanel" aria-label="Reproduce and Verify">
+        <div className="ed-stack ed-substage-enter" role="tabpanel" aria-label="Reproduce and Verify">
           {/* 1. Zero-Gap Reproducible Replay Packages */}
           <section className="ed-panel ed-stack" style={{ gap: '14px' }}>
             <div>
