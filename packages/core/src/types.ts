@@ -53,11 +53,18 @@ export interface GovernanceInfo {
   moderator_signoff: ModeratorSignoff;
 }
 
+export interface ProblemDetailedAnalysis {
+  problem_landscape: string;
+  existing_attempts: string;
+  outlook: string;
+}
+
 export interface OpenProblem {
   id: string;
   category: CategoryCode;
   title: string;
   description: string;
+  detailed_analysis?: ProblemDetailedAnalysis;
   confidence?: string;
   scores: number[];
   parents?: string[];

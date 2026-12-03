@@ -398,6 +398,7 @@ const OfflineAppShell: React.FC = () => {
                 syncHash(pid ? `challenges?problem=${encodeURIComponent(pid)}` : 'challenges');
               }}
               onOpenProblem={handleOpenProblem}
+              onOpenSource={handleOpenSource}
               onProposeChallengeUpdate={handleOpenProposal}
             />
           )}

@@ -132,6 +132,10 @@
   "problems.predecessors": "前身条目：",
   "problems.whyChanged": "为何需要此项变更（Why Changed）",
   "problems.rubricHeading": "五维评分卡",
+  "problems.detailedAnalysis": "深度解析（摘自原稿第 4 节）",
+  "problems.landscape": "核心问题与现状",
+  "problems.existingAttempts": "已有探索与局限",
+  "problems.outlook": "短期与长期展望",
   "problems.researchTargets": "研究目标",
   "problems.citedLiterature": "关联公开文献 ({count})",
   "problems.provenanceHeading": "来源溯源与 AI 参与披露",
@@ -152,6 +156,7 @@
   "challenges.showing": "显示 {shown} / {total} 项：",
   "challenges.problemChip": "问题：{id}",
   "challenges.claimUpdate": "认领 / 更新",
+  "challenges.firstMilestone": "首个里程碑",
   "challenges.evidence": "文献依据 ({count})",
   "challenges.empty": "没有符合当前筛选条件的具体挑战。",
 

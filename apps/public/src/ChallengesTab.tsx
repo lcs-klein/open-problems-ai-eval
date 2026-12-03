@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { CategoryCode, PublicBundle, SpecificChallenge } from '@opae/core';
 import {
   ArrowUpRightIcon,
+  BookOpenIcon,
   EditIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -15,12 +16,14 @@ export const ChallengesTab: React.FC<{
   problemFilter: string;
   onProblemFilterChange: (problemId: string) => void;
   onOpenProblem: (problemId: string) => void;
+  onOpenSource?: (sourceId: string) => void;
   onProposeChallengeUpdate: (prefill: ProposalPrefill) => void;
 }> = ({
   bundle,
   problemFilter,
   onProblemFilterChange,
   onOpenProblem,
+  onOpenSource,
   onProposeChallengeUpdate,
 }) => {
   const { t, catLabel } = useLocale();
@@ -236,6 +239,7 @@ export const ChallengesTab: React.FC<{
                 <span className="ed-mono ed-code">{c.id}</span>
                 <span className="ed-sep">·</span>
                 <span className="ed-tag">{c.kind}</span>
+                {c.tractability && <span className="ed-tag">{c.tractability}</span>}
                 {c.status && <span className="ed-tag">{c.status}</span>}
               </div>
               <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
@@ -265,6 +269,15 @@ export const ChallengesTab: React.FC<{
               {c.title}
             </h3>
 
+            {c.first_milestone && (
+              <div className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
+                <strong style={{ color: 'var(--ed-ink)' }}>
+                  {t('challenges.firstMilestone', 'First Milestone')}:
+                </strong>{' '}
+                {c.first_milestone}
+              </div>
+            )}
+
             {c.evidence && c.evidence.length > 0 && (
               <div className="ed-lineage-box" style={{ gap: '6px' }}>
                 <span className="ed-section-label">
@@ -275,9 +288,21 @@ export const ChallengesTab: React.FC<{
                 <div className="ed-stack" style={{ gap: '6px' }}>
                   {c.evidence.map((ev, idx) => (
                     <div key={`${c.id}-ev-${idx}`} className="ed-small ed-muted">
-                      <span className="ed-mono ed-code" style={{ marginRight: '6px' }}>
-                        {ev.source_id}
-                      </span>
+                      {ev.source_id && onOpenSource ? (
+                        <button
+                          type="button"
+                          className="ed-tag ed-mono"
+                          style={{ marginRight: '8px', verticalAlign: 'middle' }}
+                          onClick={() => onOpenSource(ev.source_id!)}
+                        >
+                          <BookOpenIcon size={11} />
+                          <span>{ev.source_id}</span>
+                        </button>
+                      ) : (
+                        <span className="ed-mono ed-code" style={{ marginRight: '6px' }}>
+                          {ev.source_id}
+                        </span>
+                      )}
                       {ev.url ? (
                         <a
                           href={ev.url}

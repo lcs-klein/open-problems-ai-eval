@@ -73,10 +73,16 @@ for (const key of metaKeys) {
   }
 }
 
-const currentVersion = pub.participation?.current_version || 'screening-2026-11-11-v1';
+const currentVersion = pub.participation?.current_version || 'manuscript-2026-11-30-v2';
 statements.push(
   `INSERT OR REPLACE INTO agenda_meta (key, value_json, updated_at) VALUES ('current_version', ${sqlJson(currentVersion)}, ${sqlStr(now)});`
 );
+
+// Clean stale public catalog rows so replaced entries never linger across re-seeds
+statements.push('DELETE FROM open_problems;');
+statements.push('DELETE FROM specific_challenges;');
+statements.push('DELETE FROM public_references;');
+statements.push('DELETE FROM agenda_releases;');
 
 // 2. open_problems (strict split of public_extra_json vs internal_extra_json)
 const PUBLIC_CORE_KEYS = new Set([
@@ -162,23 +168,37 @@ const CHALLENGE_CORE_KEYS = new Set([
   );
 });
 
-// 5. agenda_releases (initial frozen screening snapshot)
+// 5. agenda_releases (initial frozen snapshot — append large snapshot_json in <=45 KB pieces for D1 100 KB stmt limit)
 const releases = pub.participation?.releases ?? [];
 const snapshots = pub.version_snapshots ?? {};
+const SNAPSHOT_PIECE_CHARS = 40_000;
 for (const rel of releases) {
   const snap = snapshots[rel.id] ?? { open_problems: pub.open_problems, specific_challenges: pub.specific_challenges };
+  const snapStr = JSON.stringify(snap ?? null);
   const problemIds = rel.problem_ids ?? pub.open_problems.map((p) => p.id);
   const isCurrent = rel.id === currentVersion ? 1 : 0;
   const pubAt = rel.date ? `${rel.date}T00:00:00.000Z` : now;
+  const firstPiece = snapStr.slice(0, SNAPSHOT_PIECE_CHARS);
   statements.push(
     `INSERT OR REPLACE INTO agenda_releases (id, title, kind, summary, problem_ids_json, snapshot_json, is_current, published_by, published_by_name, published_at) VALUES (` +
       `${sqlStr(rel.id)}, ${sqlStr(rel.title ?? rel.id)}, ${sqlStr(rel.kind ?? 'screening')}, ${sqlStr(rel.summary ?? '')}, ` +
-      `${sqlJson(problemIds)}, ${sqlJson(snap)}, ${isCurrent}, 'seed', 'Initial Pipeline Seed', ${sqlStr(pubAt)});`
+      `${sqlJson(problemIds)}, ${sqlStr(firstPiece)}, ${isCurrent}, 'seed', 'Initial Pipeline Seed', ${sqlStr(pubAt)});`
   );
+  for (let off = SNAPSHOT_PIECE_CHARS; off < snapStr.length; off += SNAPSHOT_PIECE_CHARS) {
+    const piece = snapStr.slice(off, off + SNAPSHOT_PIECE_CHARS);
+    statements.push(
+      `UPDATE agenda_releases SET snapshot_json = snapshot_json || ${sqlStr(piece)} WHERE id = ${sqlStr(rel.id)};`
+    );
+  }
 }
 
 // 6. Unredacted internal corpus (strictly /api/internal/* only)
 if (intl) {
+  statements.push('DELETE FROM internal_candidates;');
+  statements.push('DELETE FROM internal_originals;');
+  statements.push('DELETE FROM internal_programme;');
+  statements.push('DELETE FROM internal_literature;');
+  statements.push('DELETE FROM internal_experts;');
   (intl.candidates ?? []).forEach((item, idx) => {
     statements.push(
       `INSERT OR REPLACE INTO internal_candidates (id, category, title, payload_json, sort_order) VALUES (` +

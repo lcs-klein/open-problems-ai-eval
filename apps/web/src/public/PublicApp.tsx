@@ -821,6 +821,7 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
                 syncHash(pid ? `challenges?problem=${encodeURIComponent(pid)}` : 'challenges');
               }}
               onOpenProblem={handleOpenProblem}
+              onOpenSource={handleOpenSource}
               onProposeChallengeUpdate={handleOpenProposal}
             />
           )}

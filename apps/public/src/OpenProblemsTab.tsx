@@ -121,7 +121,10 @@ export const OpenProblemsTab: React.FC<{
         p.id.toLowerCase().includes(q) ||
         p.title.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q) ||
-        p.paper_section_id.toLowerCase().includes(q)
+        p.paper_section_id.toLowerCase().includes(q) ||
+        (p.detailed_analysis?.problem_landscape.toLowerCase().includes(q) ?? false) ||
+        (p.detailed_analysis?.existing_attempts.toLowerCase().includes(q) ?? false) ||
+        (p.detailed_analysis?.outlook.toLowerCase().includes(q) ?? false)
       );
     });
   }, [bundle.open_problems, cat, query, filterMode]);
@@ -590,6 +593,49 @@ export const OpenProblemsTab: React.FC<{
               </h2>
               <p className="ed-inspector-body">{renderedProblem.description}</p>
             </div>
+
+            {renderedProblem.detailed_analysis && (
+              <div className="ed-lineage-box" style={{ gap: '12px' }}>
+                <span className="ed-section-label">
+                  {t('problems.detailedAnalysis', 'Detailed Analysis (Manuscript § 4)')}
+                </span>
+                <div className="ed-stack" style={{ gap: '10px' }}>
+                  <div>
+                    <div
+                      className="ed-small"
+                      style={{ fontWeight: 600, color: 'var(--ed-ink)', marginBottom: '4px' }}
+                    >
+                      {t('problems.landscape', 'Core Problem & Current Landscape')}
+                    </div>
+                    <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}>
+                      {renderedProblem.detailed_analysis.problem_landscape}
+                    </p>
+                  </div>
+                  <div>
+                    <div
+                      className="ed-small"
+                      style={{ fontWeight: 600, color: 'var(--ed-ink)', marginBottom: '4px' }}
+                    >
+                      {t('problems.existingAttempts', 'Existing Attempts & Limitations')}
+                    </div>
+                    <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}>
+                      {renderedProblem.detailed_analysis.existing_attempts}
+                    </p>
+                  </div>
+                  <div>
+                    <div
+                      className="ed-small"
+                      style={{ fontWeight: 600, color: 'var(--ed-ink)', marginBottom: '4px' }}
+                    >
+                      {t('problems.outlook', 'Short-Term & Long-Term Outlook')}
+                    </div>
+                    <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}>
+                      {renderedProblem.detailed_analysis.outlook}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Contextual Actions */}
             <div className="ed-actions-row">
