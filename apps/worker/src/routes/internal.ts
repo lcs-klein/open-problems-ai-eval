@@ -10,7 +10,7 @@ import type {
   TerminologyRule,
 } from '@opae/core';
 import type { AppEnv } from '../env';
-import { requireAuth } from '../middleware/auth';
+import { requireAdmin, requireAuth } from '../middleware/auth';
 import {
   mapChallenge,
   mapInternalOpenProblem,
@@ -21,8 +21,8 @@ import {
 
 export const internalRoutes = new Hono<AppEnv>();
 
-// Every /api/internal/* endpoint strictly requires an authenticated session.
-internalRoutes.use('*', requireAuth);
+// Every /api/internal/* endpoint strictly requires an authenticated ADMIN session.
+internalRoutes.use('*', requireAuth, requireAdmin);
 
 internalRoutes.get('/crosswalk', async (c) => {
   const db = c.env.DB;

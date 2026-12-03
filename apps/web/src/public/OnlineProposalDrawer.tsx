@@ -46,13 +46,26 @@ const EMPTY_DRAFT: ProposalDraft = {
   challenge_status: '',
 };
 
+export interface OnlineProposalPrefill extends ProposalPrefill {
+  is_original_synthesis?: boolean;
+  source_url?: string;
+  source_verification?: string;
+  used_ai_assistance?: boolean;
+  ai_disclosure_details?: string;
+  human_verification_steps?: string;
+  coi_statement?: string;
+  proposer_name?: string;
+  feedbackNote?: string;
+}
+
 export const OnlineProposalDrawer: React.FC<{
   open: boolean;
   bundle: PublicBundle;
-  prefill: ProposalPrefill | null;
+  prefill: OnlineProposalPrefill | null;
+  defaultAuthorName?: string;
   onClose: () => void;
   onNotify: (message: string) => void;
-}> = ({ open, bundle, prefill, onClose, onNotify }) => {
+}> = ({ open, bundle, prefill, defaultAuthorName, onClose, onNotify }) => {
   const { t, catLabel } = useLocale();
   const [draft, setDraft] = useState<ProposalDraft>(() => {
     try {
@@ -81,8 +94,8 @@ export const OnlineProposalDrawer: React.FC<{
     if (prefill) {
       setDraft((prev) => ({
         ...EMPTY_DRAFT,
-        proposer_name: prev.proposer_name,
-        coi_statement: prev.coi_statement || 'None declared',
+        proposer_name: prefill.proposer_name ?? prev.proposer_name ?? defaultAuthorName ?? '',
+        coi_statement: prefill.coi_statement ?? prev.coi_statement ?? 'None declared',
         proposal_type: prefill.proposal_type ?? 'revise',
         target_problem_ids: prefill.target_problem_ids ?? [],
         category: prefill.category ?? 'F',
@@ -90,14 +103,22 @@ export const OnlineProposalDrawer: React.FC<{
         proposed_description: prefill.proposed_description ?? '',
         what_changed: prefill.what_changed ?? '',
         why_changed: prefill.why_changed ?? '',
+        source_url: prefill.source_url ?? '',
+        source_verification: prefill.source_verification ?? '',
+        used_ai_assistance: prefill.used_ai_assistance ?? false,
+        ai_disclosure_details: prefill.ai_disclosure_details ?? '',
+        human_verification_steps: prefill.human_verification_steps ?? '',
         challenge_milestone: prefill.challenge_milestone ?? '',
         challenge_owner: prefill.challenge_owner ?? '',
         challenge_status: prefill.challenge_status ?? '',
         is_original_synthesis:
-          prefill.proposal_type === 'revise' || prefill.proposal_type === 'challenge_update',
+          prefill.is_original_synthesis ??
+          (prefill.proposal_type === 'revise' || prefill.proposal_type === 'challenge_update'),
       }));
+    } else if (defaultAuthorName) {
+      setDraft((prev) => (prev.proposer_name ? prev : { ...prev, proposer_name: defaultAuthorName }));
     }
-  }, [open, prefill]);
+  }, [open, prefill, defaultAuthorName]);
 
   useEffect(() => {
     try {
@@ -317,6 +338,12 @@ export const OnlineProposalDrawer: React.FC<{
         </div>
 
         <form id="online-proposal-form" className="ed-drawer-body" onSubmit={handleSubmit} noValidate>
+          {prefill?.feedbackNote && (
+            <div className="ed-notice is-accent" style={{ whiteSpace: 'pre-wrap', alignItems: 'flex-start' }}>
+              <span>{prefill.feedbackNote}</span>
+            </div>
+          )}
+
           {receipt && (
             <div className="ed-panel-soft ed-stack" style={{ gap: '10px', borderColor: 'var(--ed-add)' }}>
               <div className="ed-between">

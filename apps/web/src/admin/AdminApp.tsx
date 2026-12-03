@@ -7,7 +7,7 @@ import type {
   ProblemEdit,
   ReleaseRecord,
 } from '@opae/core';
-import { EditorialMark, RotateCcwIcon, Toast } from '@opae/ui';
+import { EditorialMark, LockIcon, RotateCcwIcon, Toast } from '@opae/ui';
 import { CompareTab } from '../../../internal/src/CompareTab';
 import {
   ResearchAgendaTab,
@@ -89,7 +89,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
   }, []);
 
   useEffect(() => {
-    if (user && !user.must_change_password) {
+    if (user && user.role === 'admin' && !user.must_change_password) {
       void refreshWorkspace();
     }
   }, [user, refreshWorkspace]);
@@ -188,6 +188,51 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
     return <LoginPage onAuthenticated={(u) => setUser(u)} onGoPublic={onGoPublic} />;
   }
 
+  // Strictly block non-admin accounts from entering the admin workbench
+  if (user.role !== 'admin') {
+    return (
+      <div className="ed-shell">
+        <header className="ed-topbar">
+          <div className="ed-topbar-inner">
+            <button type="button" className="ed-brand" onClick={onGoPublic}>
+              <EditorialMark size={18} />
+              <span>AI Eval Agenda</span>
+            </button>
+            <button type="button" className="ed-btn is-ghost is-sm" onClick={onGoPublic}>
+              ← Back to Public Site
+            </button>
+          </div>
+        </header>
+        <main className="ed-container" style={{ maxWidth: '520px', paddingTop: '64px' }}>
+          <div className="ed-panel ed-stack" style={{ gap: '14px' }}>
+            <div className="ed-inline" style={{ gap: '8px', color: 'var(--ed-accent)' }}>
+              <LockIcon size={18} />
+              <span className="ed-section-label">403 · Administrator Access Required</span>
+            </div>
+            <h1 className="ed-panel-title">Restricted Admin Workbench</h1>
+            <p className="ed-small ed-muted">
+              You are signed in as <strong>{user.display_name}</strong> ({user.email}) with a{' '}
+              <strong>standard user</strong> account. Only administrator accounts can access the
+              editorial &amp; management workbench.
+            </p>
+            <div className="ed-actions-row">
+              <button type="button" className="ed-btn is-primary" onClick={onGoPublic}>
+                Back to Public Site
+              </button>
+              <button
+                type="button"
+                className="ed-btn"
+                onClick={() => void handleLogout()}
+              >
+                Sign Out &amp; Switch to Admin Account
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if (user.must_change_password) {
     return (
       <div className="ed-shell">
@@ -227,7 +272,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
                 ['frontier', 'Frontier'],
                 ['rubric', 'Rubric Editor'],
                 ['releases', 'Releases'],
-                ['team', user.role === 'admin' ? 'Team & Audit' : 'Audit & Account'],
+                ['team', 'Users & Audit'],
               ] as Array<[AdminTab, string]>
             ).map(([id, label]) => (
               <button

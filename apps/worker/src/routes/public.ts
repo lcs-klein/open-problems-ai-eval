@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { getCookie } from 'hono/cookie';
 import {
   checkPublicSafe,
   validateProposal,
@@ -11,6 +12,7 @@ import {
   type ReferenceItem,
 } from '@opae/core';
 import type { AppEnv } from '../env';
+import { requireAuth, resolveSessionUser, SESSION_COOKIE_NAME } from '../middleware/auth';
 import { checkRateLimit, getClientIp, getClientIpHash } from '../middleware/rateLimit';
 import { verifyTurnstileToken } from '../middleware/turnstile';
 import { generateId } from '../services/crypto';
@@ -19,6 +21,7 @@ import {
   mapChallenge,
   mapDecision,
   mapPeerReview,
+  mapPreviewOpenProblem,
   mapProposal,
   mapPublicOpenProblem,
   mapRelease,
@@ -33,6 +36,8 @@ import {
 import { dispatchWebhook } from '../services/notify';
 
 export const publicRoutes = new Hono<AppEnv>();
+
+export const PREVIEW_PROBLEM_LIMIT = 5;
 
 const VALID_CATEGORIES = new Set<CategoryCode>(['F', 'T', 'V', 'D', 'L', 'I', 'P']);
 const VALID_PROPOSAL_TYPES = new Set<ProposalType>([
@@ -55,9 +60,156 @@ interface RefRow {
   extraction_counts_json: string;
 }
 
+const DEFAULT_CATEGORIES: PublicBundle['categories'] = {
+  F: 'Foundations',
+  T: 'Testing & Elicitation',
+  V: 'Validity & Robustness',
+  D: 'Deployment & Drift',
+  L: 'Lifecycle & Reproducibility',
+  I: 'Institutions & Incentives',
+  P: 'Policy & Priorities',
+};
+
+const DEFAULT_TAXONOMY: PublicBundle['taxonomy'] = {
+  tier1_label: 'Fixed Categories',
+  tier2_label: 'Open Problems',
+  tier3_label: 'Specific Challenges',
+};
+
+const DEFAULT_PROJECT: PublicBundle['project'] = {
+  title: 'Open Problems in AI Evaluation',
+  subtitle: '',
+  manuscript: '',
+  manuscript_date: '',
+};
+
 publicRoutes.get('/bootstrap', async (c) => {
   const db = c.env.DB;
+  const session = await resolveSessionUser(db, getCookie(c, SESSION_COOKIE_NAME));
 
+  // Unauthenticated visitors receive strictly limited server-side preview data (first 5 Open Problems only)
+  if (!session) {
+    const [
+      metaRes,
+      previewProblemsRes,
+      probCountRes,
+      chalCountRes,
+      refCountRes,
+      propCountRes,
+      revCountRes,
+      decCountRes,
+      relCountRes,
+      currentRelRes,
+    ] = await db.batch([
+      db.prepare(
+        "SELECT key, value_json, updated_at FROM agenda_meta WHERE key IN ('schema_version', 'taxonomy', 'project', 'categories', 'current_version')"
+      ),
+      db
+        .prepare(
+          `SELECT id, category, title, description, scores_json, paper_section_id,
+                  manuscript_alignment, status, lineage_json, provenance_json,
+                  governance_json, terminology_alerts_json, public_extra_json,
+                  sort_order, updated_at, updated_by
+           FROM open_problems
+           WHERE status = 'active'
+           ORDER BY sort_order ASC, id ASC
+           LIMIT ?`
+        )
+        .bind(PREVIEW_PROBLEM_LIMIT),
+      db.prepare("SELECT COUNT(*) AS cnt FROM open_problems WHERE status = 'active'"),
+      db.prepare('SELECT COUNT(*) AS cnt FROM specific_challenges WHERE is_active = 1'),
+      db.prepare('SELECT COUNT(*) AS cnt FROM public_references'),
+      db.prepare("SELECT COUNT(*) AS cnt FROM proposals WHERE moderation_status = 'approved'"),
+      db.prepare("SELECT COUNT(*) AS cnt FROM peer_reviews WHERE moderation_status = 'approved'"),
+      db.prepare('SELECT COUNT(*) AS cnt FROM collective_decisions'),
+      db.prepare('SELECT COUNT(*) AS cnt FROM agenda_releases'),
+      db.prepare('SELECT id FROM agenda_releases WHERE is_current = 1 LIMIT 1'),
+    ]);
+
+    const metaMap: Record<string, unknown> = {};
+    let latestUpdate = '';
+    for (const row of (metaRes.results || []) as Array<{
+      key: string;
+      value_json: string;
+      updated_at: string;
+    }>) {
+      metaMap[row.key] = parseJson(row.value_json, null);
+      if (row.updated_at > latestUpdate) latestUpdate = row.updated_at;
+    }
+
+    const previewProblems = (
+      (previewProblemsRes.results || []) as unknown as OpenProblemRow[]
+    ).map((r) => {
+      if (r.updated_at > latestUpdate) latestUpdate = r.updated_at;
+      return mapPreviewOpenProblem(r);
+    });
+
+    const getCnt = (res: D1Result<unknown>) =>
+      Number(((res.results || [])[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+
+    const totalProblems = getCnt(probCountRes);
+    const totalChallenges = getCnt(chalCountRes);
+    const totalRefs = getCnt(refCountRes);
+    const totalGov = getCnt(propCountRes) + getCnt(revCountRes) + getCnt(decCountRes);
+    const totalReleases = getCnt(relCountRes);
+    const currentRelId = ((currentRelRes.results || [])[0] as { id?: string } | undefined)?.id;
+    const currentVersion =
+      currentRelId ||
+      (typeof metaMap.current_version === 'string'
+        ? metaMap.current_version
+        : 'screening-2026-11-11-v1');
+
+    const bundle: PublicBundle = {
+      schema_version: Number(metaMap.schema_version ?? 2),
+      taxonomy: (metaMap.taxonomy as PublicBundle['taxonomy']) ?? DEFAULT_TAXONOMY,
+      project: (metaMap.project as PublicBundle['project']) ?? DEFAULT_PROJECT,
+      categories: (metaMap.categories as PublicBundle['categories']) ?? DEFAULT_CATEGORIES,
+      rubric: [],
+      terminology_rules: [],
+      open_problems: previewProblems,
+      specific_challenges: [],
+      references: [],
+      source_audit: {},
+      participation: {
+        current_version: currentVersion,
+        proposals: [],
+        reviews: [],
+        decisions: [],
+        challenges: [],
+        releases: [],
+        challenge_updates: [],
+      },
+      version_snapshots: {},
+      generation_method: {},
+      provenance_audit: {},
+      editorial_audit: {},
+      screening_alternatives: {},
+      screening_frontier: [],
+      manuscript_review: {},
+      generation_upstream: {},
+      openness_review: {},
+      reproduce_packages: [],
+    };
+
+    c.header('Cache-Control', 'private, no-store');
+    const response: PublicBootstrapResponse = {
+      bundle,
+      releases: [],
+      updated_at: latestUpdate || new Date().toISOString(),
+      access_level: 'preview',
+      preview_limit: PREVIEW_PROBLEM_LIMIT,
+      counts: {
+        open_problems: totalProblems,
+        specific_challenges: totalChallenges,
+        references: totalRefs,
+        governance_records: totalGov,
+        releases: totalReleases,
+      },
+    };
+    return c.json(response);
+  }
+
+  // Authenticated users (user or admin) receive the full public agenda dataset
   const [
     metaRes,
     problemsRes,
@@ -96,16 +248,16 @@ publicRoutes.get('/bootstrap', async (c) => {
               category, proposed_title, proposed_description, what_changed,
               why_changed, is_original_synthesis, source_url, source_verification,
               used_ai_assistance, ai_disclosure_details, human_verification_steps,
-              coi_statement, proposer_name, challenge_milestone, challenge_owner,
-              challenge_status, terminology_alerts_json, created_at,
+              coi_statement, proposer_name, submitter_user_id, challenge_milestone,
+              challenge_owner, challenge_status, terminology_alerts_json, created_at,
               reviewed_by, reviewed_by_name, reviewed_at, review_notes, decision_id
        FROM proposals
        WHERE moderation_status = 'approved'
        ORDER BY created_at DESC`
     ),
     db.prepare(
-      `SELECT id, moderation_status, target_id, reviewer_name, stance, summary,
-              created_at, reviewed_by, reviewed_by_name, reviewed_at, review_notes
+      `SELECT id, moderation_status, target_id, reviewer_name, submitter_user_id, stance,
+              summary, created_at, reviewed_by, reviewed_by_name, reviewed_at, review_notes
        FROM peer_reviews
        WHERE moderation_status = 'approved'
        ORDER BY created_at DESC`
@@ -178,26 +330,9 @@ publicRoutes.get('/bootstrap', async (c) => {
 
   const bundle: PublicBundle = {
     schema_version: Number(metaMap.schema_version ?? 2),
-    taxonomy: (metaMap.taxonomy as PublicBundle['taxonomy']) ?? {
-      tier1_label: 'Fixed Categories',
-      tier2_label: 'Open Problems',
-      tier3_label: 'Specific Challenges',
-    },
-    project: (metaMap.project as PublicBundle['project']) ?? {
-      title: 'Open Problems in AI Evaluation',
-      subtitle: '',
-      manuscript: '',
-      manuscript_date: '',
-    },
-    categories: (metaMap.categories as PublicBundle['categories']) ?? {
-      F: 'Foundations',
-      T: 'Testing & Elicitation',
-      V: 'Validity & Robustness',
-      D: 'Deployment & Drift',
-      L: 'Lifecycle & Reproducibility',
-      I: 'Institutions & Incentives',
-      P: 'Policy & Priorities',
-    },
+    taxonomy: (metaMap.taxonomy as PublicBundle['taxonomy']) ?? DEFAULT_TAXONOMY,
+    project: (metaMap.project as PublicBundle['project']) ?? DEFAULT_PROJECT,
+    categories: (metaMap.categories as PublicBundle['categories']) ?? DEFAULT_CATEGORIES,
     rubric: (metaMap.rubric as PublicBundle['rubric']) ?? [],
     terminology_rules: (metaMap.terminology_rules as PublicBundle['terminology_rules']) ?? [],
     open_problems: openProblems,
@@ -225,16 +360,24 @@ publicRoutes.get('/bootstrap', async (c) => {
     reproduce_packages: (metaMap.reproduce_packages as PublicBundle['reproduce_packages']) ?? [],
   };
 
-  c.header('Cache-Control', 'no-cache');
+  c.header('Cache-Control', 'private, no-store');
   const response: PublicBootstrapResponse = {
     bundle,
     releases,
     updated_at: latestUpdate || new Date().toISOString(),
+    access_level: 'full',
+    counts: {
+      open_problems: openProblems.length,
+      specific_challenges: specificChallenges.length,
+      references: references.length,
+      governance_records: approvedProposals.length + approvedReviews.length + decisions.length,
+      releases: releases.length,
+    },
   };
   return c.json(response);
 });
 
-publicRoutes.get('/releases/:id/snapshot', async (c) => {
+publicRoutes.get('/releases/:id/snapshot', requireAuth, async (c) => {
   const id = c.req.param('id');
   const row = await c.env.DB.prepare(
     'SELECT id, title, kind, summary, snapshot_json, published_at FROM agenda_releases WHERE id = ?'
@@ -253,6 +396,7 @@ publicRoutes.get('/releases/:id/snapshot', async (c) => {
     return c.json({ error: 'Release snapshot not found.' }, 404);
   }
 
+  c.header('Cache-Control', 'private, no-store');
   c.header('Content-Disposition', `attachment; filename="agenda-snapshot-${row.id}.json"`);
   return c.json({
     release_id: row.id,
@@ -264,7 +408,8 @@ publicRoutes.get('/releases/:id/snapshot', async (c) => {
   });
 });
 
-publicRoutes.post('/proposals', async (c) => {
+publicRoutes.post('/proposals', requireAuth, async (c) => {
+  const user = c.get('user')!;
   const body = (await c.req.json().catch(() => null)) as
     | (Partial<ProposalDraft> & { turnstile_token?: string })
     | null;
@@ -287,10 +432,10 @@ publicRoutes.post('/proposals', async (c) => {
     return c.json({ error: turnstile.reason || 'Human verification failed.' }, 403);
   }
 
-  const rl = await checkRateLimit(c.env.DB, `proposal:ip:${ipHash}`, 5, 3600);
+  const rl = await checkRateLimit(c.env.DB, `proposal:user:${user.id}`, 10, 3600);
   if (!rl.allowed) {
     c.header('Retry-After', String(rl.retryAfterSeconds));
-    return c.json({ error: 'Rate limit exceeded (max 5 proposals/hour).' }, 429);
+    return c.json({ error: 'Rate limit exceeded (max 10 proposals/hour).' }, 429);
   }
 
   const proposalType = body.proposal_type as ProposalType;
@@ -333,7 +478,7 @@ publicRoutes.post('/proposals', async (c) => {
     ai_disclosure_details: String(body.ai_disclosure_details ?? '').trim().slice(0, 1000),
     human_verification_steps: String(body.human_verification_steps ?? '').trim().slice(0, 1000),
     coi_statement: String(body.coi_statement ?? '').trim().slice(0, 500),
-    proposer_name: String(body.proposer_name ?? '').trim().slice(0, 200),
+    proposer_name: String(body.proposer_name ?? user.display_name).trim().slice(0, 200),
     challenge_milestone: body.challenge_milestone
       ? String(body.challenge_milestone).trim().slice(0, 500)
       : undefined,
@@ -368,9 +513,10 @@ publicRoutes.post('/proposals', async (c) => {
       proposed_title, proposed_description, what_changed, why_changed,
       is_original_synthesis, source_url, source_verification,
       used_ai_assistance, ai_disclosure_details, human_verification_steps,
-      coi_statement, proposer_name, challenge_milestone, challenge_owner,
-      challenge_status, terminology_alerts_json, submitter_ip_hash, created_at
-    ) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      coi_statement, proposer_name, submitter_user_id, challenge_milestone,
+      challenge_owner, challenge_status, terminology_alerts_json,
+      submitter_ip_hash, created_at
+    ) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       draft.id,
@@ -389,6 +535,7 @@ publicRoutes.post('/proposals', async (c) => {
       draft.human_verification_steps,
       draft.coi_statement,
       draft.proposer_name,
+      user.id,
       draft.challenge_milestone ?? null,
       draft.challenge_owner ?? null,
       draft.challenge_status ?? null,
@@ -419,13 +566,14 @@ publicRoutes.post('/proposals', async (c) => {
       created_at: draft.created_at,
       terminology_alerts: validation.terminology_alerts,
       message:
-        'Proposal received and queued for human moderator review. It will appear publicly once approved.',
+        'Proposal received and queued for moderator review. You will be notified in your inbox once reviewed.',
     },
     201
   );
 });
 
-publicRoutes.post('/reviews', async (c) => {
+publicRoutes.post('/reviews', requireAuth, async (c) => {
+  const user = c.get('user')!;
   const body = (await c.req.json().catch(() => null)) as
     | (Partial<PeerReview> & { turnstile_token?: string })
     | null;
@@ -448,14 +596,14 @@ publicRoutes.post('/reviews', async (c) => {
     return c.json({ error: turnstile.reason || 'Human verification failed.' }, 403);
   }
 
-  const rl = await checkRateLimit(c.env.DB, `review:ip:${ipHash}`, 10, 3600);
+  const rl = await checkRateLimit(c.env.DB, `review:user:${user.id}`, 15, 3600);
   if (!rl.allowed) {
     c.header('Retry-After', String(rl.retryAfterSeconds));
-    return c.json({ error: 'Rate limit exceeded (max 10 peer reviews/hour).' }, 429);
+    return c.json({ error: 'Rate limit exceeded (max 15 peer reviews/hour).' }, 429);
   }
 
   const targetId = String(body.target_id ?? '').trim();
-  const reviewerName = String(body.reviewer_name ?? '').trim().slice(0, 200);
+  const reviewerName = String(body.reviewer_name ?? user.display_name).trim().slice(0, 200);
   const stance = body.stance as PeerReview['stance'];
   const summary = String(body.summary ?? '').trim().slice(0, 3000);
 
@@ -487,10 +635,12 @@ publicRoutes.post('/reviews', async (c) => {
   const now = new Date().toISOString();
 
   await c.env.DB.prepare(
-    `INSERT INTO peer_reviews (id, moderation_status, target_id, reviewer_name, stance, summary, submitter_ip_hash, created_at)
-     VALUES (?, 'pending', ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO peer_reviews (
+      id, moderation_status, target_id, reviewer_name, submitter_user_id,
+      stance, summary, submitter_ip_hash, created_at
+    ) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?)`
   )
-    .bind(id, targetId, reviewerName, stance, summary, ipHash, now)
+    .bind(id, targetId, reviewerName, user.id, stance, summary, ipHash, now)
     .run();
 
   let execCtx: { waitUntil(p: Promise<unknown>): void } | undefined;
@@ -513,7 +663,7 @@ publicRoutes.post('/reviews', async (c) => {
       moderation_status: 'pending',
       created_at: now,
       message:
-        'Peer review received and queued for human moderator review. It will appear publicly once approved.',
+        'Peer review received and queued for moderator review. You will be notified in your inbox once reviewed.',
     },
     201
   );

@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
-import type { AuthUser, UserRole } from '@opae/core';
+import type { AuthProvider, AuthUser, UserRole } from '@opae/core';
 import type { AppEnv } from '../env';
 import { sha256Hex } from '../services/crypto';
 
@@ -12,6 +12,10 @@ interface SessionUserRow {
   email: string;
   display_name: string;
   role: UserRole;
+  auth_provider: AuthProvider;
+  github_login: string | null;
+  avatar_url: string | null;
+  has_password: number;
   is_active: number;
   must_change_password: number;
   last_login_at: string | null;
@@ -28,8 +32,10 @@ export async function resolveSessionUser(
 
   const row = await db
     .prepare(
-      `SELECT u.id AS user_id, u.email, u.display_name, u.role, u.is_active,
-              u.must_change_password, u.last_login_at, s.expires_at
+      `SELECT u.id AS user_id, u.email, u.display_name, u.role, u.auth_provider,
+              u.github_login, u.avatar_url,
+              CASE WHEN u.password_hash IS NOT NULL AND u.password_hash != '' THEN 1 ELSE 0 END AS has_password,
+              u.is_active, u.must_change_password, u.last_login_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`
@@ -46,6 +52,10 @@ export async function resolveSessionUser(
       email: row.email,
       display_name: row.display_name,
       role: row.role,
+      auth_provider: row.auth_provider || 'email',
+      github_login: row.github_login,
+      avatar_url: row.avatar_url,
+      has_password: row.has_password === 1,
       must_change_password: row.must_change_password === 1,
       last_login_at: row.last_login_at,
     },

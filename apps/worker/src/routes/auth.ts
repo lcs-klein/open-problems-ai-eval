@@ -1,6 +1,6 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import type { UserRole } from '@opae/core';
+import type { AuthMeResponse, AuthProvider, AuthUser, UserRole } from '@opae/core';
 import type { AppEnv } from '../env';
 import {
   requireAuth,
@@ -8,30 +8,203 @@ import {
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
 } from '../middleware/auth';
-import { checkRateLimit, getClientIpHash } from '../middleware/rateLimit';
-import { generateSessionToken, hashPassword, sha256Hex, verifyPassword } from '../services/crypto';
-import { buildAuditInsert } from '../services/mappers';
+import { checkRateLimit, getClientIp, getClientIpHash } from '../middleware/rateLimit';
+import { verifyTurnstileToken } from '../middleware/turnstile';
+import {
+  generateId,
+  generateSessionToken,
+  hashPassword,
+  sha256Hex,
+  verifyPassword,
+} from '../services/crypto';
+import {
+  buildAuditInsert,
+  mapProposal,
+  type ProposalRow,
+} from '../services/mappers';
 
 export const authRoutes = new Hono<AppEnv>();
+
+const GITHUB_STATE_COOKIE = 'opae_gh_state';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface UserLoginRow {
   id: string;
   email: string;
   display_name: string;
   role: UserRole;
-  password_hash: string;
-  password_salt: string;
+  auth_provider: AuthProvider;
+  github_id: string | null;
+  github_login: string | null;
+  avatar_url: string | null;
+  password_hash: string | null;
+  password_salt: string | null;
   is_active: number;
   must_change_password: number;
+  last_login_at: string | null;
+}
+
+function toAuthUser(row: UserLoginRow, lastLoginAt?: string | null): AuthUser {
+  return {
+    id: row.id,
+    email: row.email,
+    display_name: row.display_name,
+    role: row.role,
+    auth_provider: row.auth_provider || 'email',
+    github_login: row.github_login,
+    avatar_url: row.avatar_url,
+    has_password: Boolean(row.password_hash && row.password_salt),
+    must_change_password: row.must_change_password === 1,
+    last_login_at: lastLoginAt !== undefined ? lastLoginAt : row.last_login_at,
+  };
+}
+
+async function issueSession(
+  c: Context<AppEnv>,
+  userId: string,
+  ipHash: string
+): Promise<string> {
+  const rawToken = generateSessionToken();
+  const tokenHash = await sha256Hex(rawToken);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresIso = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000).toISOString();
+  const userAgent = (c.req.header('User-Agent') || '').slice(0, 200);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO sessions (token_hash, user_id, expires_at, ip_hint, user_agent, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(tokenHash, userId, expiresIso, ipHash.slice(0, 12), userAgent, nowIso),
+    c.env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(nowIso, userId),
+    c.env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(nowIso),
+  ]);
+
+  const isHttps = new URL(c.req.url).protocol === 'https:';
+  setCookie(c, SESSION_COOKIE_NAME, rawToken, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: SESSION_TTL_SECONDS,
+  });
+
+  return nowIso;
+}
+
+function isGithubOAuthConfigured(env: AppEnv['Bindings']): boolean {
+  return Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim());
 }
 
 authRoutes.get('/me', async (c) => {
   const token = getCookie(c, SESSION_COOKIE_NAME);
   const resolved = await resolveSessionUser(c.env.DB, token);
+  const githubEnabled = isGithubOAuthConfigured(c.env);
+
   if (!resolved) {
-    return c.json({ authenticated: false, user: null }, 200);
+    const res: AuthMeResponse = {
+      authenticated: false,
+      user: null,
+      unread_notifications: 0,
+      github_oauth_enabled: githubEnabled,
+    };
+    c.header('Cache-Control', 'no-store');
+    return c.json(res, 200);
   }
-  return c.json({ authenticated: true, user: resolved.user }, 200);
+
+  const unreadRow = await c.env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM user_notifications WHERE user_id = ? AND is_read = 0'
+  )
+    .bind(resolved.user.id)
+    .first<{ cnt: number }>();
+
+  const res: AuthMeResponse = {
+    authenticated: true,
+    user: resolved.user,
+    unread_notifications: Number(unreadRow?.cnt ?? 0),
+    github_oauth_enabled: githubEnabled,
+  };
+  c.header('Cache-Control', 'no-store');
+  return c.json(res, 200);
+});
+
+authRoutes.post('/register', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    email?: string;
+    display_name?: string;
+    password?: string;
+    turnstile_token?: string;
+  } | null;
+
+  const email = (body?.email || '').trim().toLowerCase();
+  const displayName = (body?.display_name || '').trim();
+  const password = body?.password || '';
+
+  if (!email || !EMAIL_RE.test(email) || email.length > 200) {
+    return c.json({ error: 'Please provide a valid email address.' }, 400);
+  }
+  if (displayName.length < 2 || displayName.length > 80) {
+    return c.json({ error: 'Display name must be between 2 and 80 characters.' }, 400);
+  }
+  if (password.length < 8 || password.length > 128) {
+    return c.json({ error: 'Password must be at least 8 characters.' }, 400);
+  }
+
+  const clientIp = getClientIp(c);
+  const ipHash = await getClientIpHash(c);
+  const reqHost = new URL(c.req.url).hostname;
+
+  const turnstile = await verifyTurnstileToken({
+    token: body?.turnstile_token,
+    expectedAction: 'register',
+    clientIp,
+    requestHostname: reqHost,
+    env: c.env,
+  });
+  if (!turnstile.ok) {
+    return c.json({ error: turnstile.reason || 'Human verification failed.' }, 403);
+  }
+
+  const rlIp = await checkRateLimit(c.env.DB, `register:ip:${ipHash}`, 5, 3600);
+  if (!rlIp.allowed) {
+    c.header('Retry-After', String(rlIp.retryAfterSeconds));
+    return c.json({ error: 'Too many registration attempts. Please try again later.' }, 429);
+  }
+
+  const dup = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+  if (dup) {
+    return c.json({ error: 'An account with this email already exists. Please sign in.' }, 409);
+  }
+
+  const { hashHex, saltHex } = await hashPassword(password);
+  const userId = generateId('USR');
+  const nowIso = new Date().toISOString();
+
+  await c.env.DB.prepare(
+    `INSERT INTO users (
+      id, email, display_name, role, password_hash, password_salt,
+      auth_provider, is_active, must_change_password, created_at, created_by
+    ) VALUES (?, ?, ?, 'user', ?, ?, 'email', 1, 0, ?, 'self_register')`
+  )
+    .bind(userId, email, displayName, hashHex, saltHex, nowIso)
+    .run();
+
+  const loginAt = await issueSession(c, userId, ipHash);
+
+  const user: AuthUser = {
+    id: userId,
+    email,
+    display_name: displayName,
+    role: 'user',
+    auth_provider: 'email',
+    github_login: null,
+    avatar_url: null,
+    has_password: true,
+    must_change_password: false,
+    last_login_at: loginAt,
+  };
+
+  return c.json({ authenticated: true, user }, 201);
 });
 
 authRoutes.post('/login', async (c) => {
@@ -57,7 +230,8 @@ authRoutes.post('/login', async (c) => {
   }
 
   const user = await c.env.DB.prepare(
-    `SELECT id, email, display_name, role, password_hash, password_salt, is_active, must_change_password
+    `SELECT id, email, display_name, role, auth_provider, github_id, github_login, avatar_url,
+            password_hash, password_salt, is_active, must_change_password, last_login_at
      FROM users WHERE email = ?`
   )
     .bind(email)
@@ -67,47 +241,224 @@ authRoutes.post('/login', async (c) => {
     return c.json({ error: 'Invalid email or password.' }, 401);
   }
 
+  if (!user.password_hash || !user.password_salt) {
+    return c.json(
+      { error: 'This account was registered with GitHub. Please sign in with GitHub.' },
+      401
+    );
+  }
+
   const valid = await verifyPassword(password, user.password_hash, user.password_salt);
   if (!valid) {
     return c.json({ error: 'Invalid email or password.' }, 401);
   }
 
-  const rawToken = generateSessionToken();
-  const tokenHash = await sha256Hex(rawToken);
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const expiresIso = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000).toISOString();
-  const userAgent = (c.req.header('User-Agent') || '').slice(0, 200);
+  const loginAt = await issueSession(c, user.id, ipHash);
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `INSERT INTO sessions (token_hash, user_id, expires_at, ip_hint, user_agent, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    ).bind(tokenHash, user.id, expiresIso, ipHash.slice(0, 12), userAgent, nowIso),
-    c.env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(nowIso, user.id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(nowIso),
-  ]);
+  return c.json({
+    authenticated: true,
+    user: toAuthUser(user, loginAt),
+  });
+});
 
-  const isHttps = new URL(c.req.url).protocol === 'https:';
-  setCookie(c, SESSION_COOKIE_NAME, rawToken, {
+// --- GitHub OAuth 2.0 ---
+authRoutes.get('/github', async (c) => {
+  if (!isGithubOAuthConfigured(c.env)) {
+    return c.redirect('/?auth_error=github_not_configured', 302);
+  }
+
+  const reqUrl = new URL(c.req.url);
+  const redirectUri = `${reqUrl.origin}/api/auth/github/callback`;
+  const state = generateSessionToken();
+  const isHttps = reqUrl.protocol === 'https:';
+
+  setCookie(c, GITHUB_STATE_COOKIE, state, {
     httpOnly: true,
     secure: isHttps,
     sameSite: 'Lax',
     path: '/',
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge: 600,
   });
 
-  return c.json({
-    authenticated: true,
-    user: {
-      id: user.id,
-      email: user.email,
-      display_name: user.display_name,
-      role: user.role,
-      must_change_password: user.must_change_password === 1,
-      last_login_at: nowIso,
-    },
-  });
+  const authorizeUrl = new URL('https://github.com/login/oauth/authorize');
+  authorizeUrl.searchParams.set('client_id', c.env.GITHUB_CLIENT_ID!.trim());
+  authorizeUrl.searchParams.set('redirect_uri', redirectUri);
+  authorizeUrl.searchParams.set('scope', 'read:user user:email');
+  authorizeUrl.searchParams.set('state', state);
+
+  return c.redirect(authorizeUrl.toString(), 302);
+});
+
+interface GithubUserPayload {
+  id: number;
+  login: string;
+  name?: string | null;
+  email?: string | null;
+  avatar_url?: string | null;
+}
+
+interface GithubEmailPayload {
+  email: string;
+  primary: boolean;
+  verified: boolean;
+}
+
+authRoutes.get('/github/callback', async (c) => {
+  const expectedState = getCookie(c, GITHUB_STATE_COOKIE);
+  deleteCookie(c, GITHUB_STATE_COOKIE, { path: '/' });
+
+  if (!isGithubOAuthConfigured(c.env)) {
+    return c.redirect('/?auth_error=github_not_configured', 302);
+  }
+
+  const code = c.req.query('code');
+  const state = c.req.query('state');
+  const oauthError = c.req.query('error');
+
+  if (oauthError || !code) {
+    return c.redirect('/?auth_error=github_cancelled', 302);
+  }
+  if (!expectedState || !state || state !== expectedState) {
+    return c.redirect('/?auth_error=github_state_mismatch', 302);
+  }
+
+  const reqUrl = new URL(c.req.url);
+  const redirectUri = `${reqUrl.origin}/api/auth/github/callback`;
+
+  try {
+    const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'User-Agent': 'Open-Problems-AI-Eval',
+      },
+      body: JSON.stringify({
+        client_id: c.env.GITHUB_CLIENT_ID!.trim(),
+        client_secret: c.env.GITHUB_CLIENT_SECRET!.trim(),
+        code,
+        redirect_uri: redirectUri,
+      }),
+    });
+
+    if (!tokenRes.ok) {
+      return c.redirect('/?auth_error=github_token_failed', 302);
+    }
+
+    const tokenJson = (await tokenRes.json()) as { access_token?: string; error?: string };
+    const accessToken = tokenJson.access_token;
+    if (!accessToken) {
+      return c.redirect('/?auth_error=github_token_failed', 302);
+    }
+
+    const ghHeaders = {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${accessToken}`,
+      'User-Agent': 'Open-Problems-AI-Eval',
+    };
+
+    const [profileRes, emailsRes] = await Promise.all([
+      fetch('https://api.github.com/user', { headers: ghHeaders }),
+      fetch('https://api.github.com/user/emails', { headers: ghHeaders }),
+    ]);
+
+    if (!profileRes.ok) {
+      return c.redirect('/?auth_error=github_profile_failed', 302);
+    }
+
+    const profile = (await profileRes.json()) as GithubUserPayload;
+    const githubId = String(profile.id || '').trim();
+    const githubLogin = String(profile.login || '').trim();
+    if (!githubId || !githubLogin) {
+      return c.redirect('/?auth_error=github_profile_failed', 302);
+    }
+
+    let verifiedEmail = '';
+    if (emailsRes.ok) {
+      const emails = (await emailsRes.json()) as GithubEmailPayload[];
+      if (Array.isArray(emails)) {
+        const primaryVerified = emails.find((e) => e.primary && e.verified && e.email);
+        const anyVerified = emails.find((e) => e.verified && e.email);
+        verifiedEmail = (primaryVerified?.email || anyVerified?.email || '').trim().toLowerCase();
+      }
+    }
+    if (!verifiedEmail && profile.email) {
+      verifiedEmail = profile.email.trim().toLowerCase();
+    }
+    if (!verifiedEmail) {
+      return c.redirect('/?auth_error=github_no_verified_email', 302);
+    }
+
+    const displayName = (profile.name || githubLogin).trim().slice(0, 80) || githubLogin;
+    const avatarUrl = profile.avatar_url ? String(profile.avatar_url).slice(0, 400) : null;
+
+    // 1. Lookup by github_id first, then by verified email
+    let existing = await c.env.DB.prepare(
+      `SELECT id, email, display_name, role, auth_provider, github_id, github_login, avatar_url,
+              password_hash, password_salt, is_active, must_change_password, last_login_at
+       FROM users WHERE github_id = ?`
+    )
+      .bind(githubId)
+      .first<UserLoginRow>();
+
+    if (!existing) {
+      existing = await c.env.DB.prepare(
+        `SELECT id, email, display_name, role, auth_provider, github_id, github_login, avatar_url,
+                password_hash, password_salt, is_active, must_change_password, last_login_at
+         FROM users WHERE email = ?`
+      )
+        .bind(verifiedEmail)
+        .first<UserLoginRow>();
+    }
+
+    let userId: string;
+    if (existing) {
+      // Security policy: Admin accounts must sign in with email & password only
+      if (existing.role === 'admin') {
+        return c.redirect('/?auth_error=admin_password_only', 302);
+      }
+      if (existing.is_active !== 1) {
+        return c.redirect('/?auth_error=account_disabled', 302);
+      }
+
+      const nextProvider: AuthProvider =
+        existing.password_hash && existing.password_salt ? 'both' : 'github';
+      await c.env.DB.prepare(
+        `UPDATE users
+         SET github_id = ?, github_login = ?, avatar_url = ?, auth_provider = ?
+         WHERE id = ?`
+      )
+        .bind(githubId, githubLogin, avatarUrl, nextProvider, existing.id)
+        .run();
+      userId = existing.id;
+    } else {
+      userId = generateId('USR');
+      const nowIso = new Date().toISOString();
+      await c.env.DB.prepare(
+        `INSERT INTO users (
+          id, email, display_name, role, password_hash, password_salt,
+          auth_provider, github_id, github_login, avatar_url,
+          is_active, must_change_password, created_at, created_by
+        ) VALUES (?, ?, ?, 'user', NULL, NULL, 'github', ?, ?, ?, 1, 0, ?, 'github_oauth')`
+      )
+        .bind(userId, verifiedEmail, displayName, githubId, githubLogin, avatarUrl, nowIso)
+        .run();
+    }
+
+    const ipHash = await getClientIpHash(c);
+    await issueSession(c, userId, ipHash);
+
+    return c.redirect('/?auth=github_ok', 302);
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        msg: 'github_oauth_error',
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+    return c.redirect('/?auth_error=github_failed', 302);
+  }
 });
 
 authRoutes.post('/logout', async (c) => {
@@ -130,10 +481,11 @@ authRoutes.post('/change-password', requireAuth, async (c) => {
 
   const currentPassword = body?.current_password || '';
   const newPassword = body?.new_password || '';
+  const minLen = user.role === 'admin' ? 10 : 8;
 
-  if (!currentPassword || newPassword.length < 10) {
+  if (!currentPassword || newPassword.length < minLen) {
     return c.json(
-      { error: 'Current password is required and new password must be at least 10 characters.' },
+      { error: `Current password is required and new password must be at least ${minLen} characters.` },
       400
     );
   }
@@ -142,9 +494,16 @@ authRoutes.post('/change-password', requireAuth, async (c) => {
     'SELECT password_hash, password_salt FROM users WHERE id = ?'
   )
     .bind(user.id)
-    .first<{ password_hash: string; password_salt: string }>();
+    .first<{ password_hash: string | null; password_salt: string | null }>();
 
-  if (!row || !(await verifyPassword(currentPassword, row.password_hash, row.password_salt))) {
+  if (!row?.password_hash || !row?.password_salt) {
+    return c.json(
+      { error: 'Password change is not available for GitHub-only accounts.' },
+      400
+    );
+  }
+
+  if (!(await verifyPassword(currentPassword, row.password_hash, row.password_salt))) {
     return c.json({ error: 'Current password is incorrect.' }, 401);
   }
 
@@ -153,7 +512,6 @@ authRoutes.post('/change-password', requireAuth, async (c) => {
     c.env.DB.prepare(
       'UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0 WHERE id = ?'
     ).bind(next.hashHex, next.saltHex, user.id),
-    // Revoke all other sessions for this user
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(
       user.id,
       currentSessionHash
@@ -168,4 +526,22 @@ authRoutes.post('/change-password', requireAuth, async (c) => {
   ]);
 
   return c.json({ ok: true });
+});
+
+// Allows logged-in users to retrieve their own proposal (e.g. for revising & resubmitting from an inbox message)
+authRoutes.get('/my-proposals/:id', requireAuth, async (c) => {
+  const user = c.get('user')!;
+  const id = c.req.param('id');
+  const row = await c.env.DB.prepare(
+    'SELECT * FROM proposals WHERE id = ? AND submitter_user_id = ?'
+  )
+    .bind(id, user.id)
+    .first<ProposalRow>();
+
+  if (!row) {
+    return c.json({ error: 'Proposal not found.' }, 404);
+  }
+
+  c.header('Cache-Control', 'no-store');
+  return c.json({ proposal: mapProposal(row) });
 });

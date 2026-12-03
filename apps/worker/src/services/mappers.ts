@@ -2,6 +2,7 @@ import type {
   AuthUser,
   CategoryCode,
   CollectiveDecision,
+  NotificationKind,
   OpenProblem,
   PeerReview,
   ProposalType,
@@ -10,6 +11,7 @@ import type {
   StoredPeerReview,
   StoredProposal,
   TerminologyRule,
+  UserNotification,
 } from '@opae/core';
 import { generateId } from './crypto';
 
@@ -76,6 +78,51 @@ export function mapPublicOpenProblem(row: OpenProblemRow): OpenProblem {
 }
 
 /**
+ * Maps an open_problems row strictly for UNAUTHENTICATED preview responses.
+ * Truncates description and omits full detail fields (scores, lineage text, provenance details, references, research targets).
+ */
+export function mapPreviewOpenProblem(row: OpenProblemRow): OpenProblem {
+  const provenance = parseJson<{ author_type?: OpenProblem['provenance']['author_type'] }>(
+    row.provenance_json,
+    {}
+  );
+  const lineage = parseJson<{
+    justification_status?: OpenProblem['lineage']['justification_status'];
+  }>(row.lineage_json, {});
+  const governance = parseJson<{ status?: OpenProblem['governance']['status'] }>(
+    row.governance_json,
+    {}
+  );
+  const rawDesc = (row.description || '').trim();
+  const excerpt = rawDesc.length > 150 ? `${rawDesc.slice(0, 147).trimEnd()}…` : rawDesc;
+
+  return {
+    id: row.id,
+    category: row.category,
+    title: row.title,
+    description: excerpt,
+    scores: [],
+    paper_section_id: row.paper_section_id,
+    manuscript_alignment: row.manuscript_alignment,
+    lineage: {
+      what_changed: '',
+      why_changed: '',
+      justification_status: lineage.justification_status ?? 'documented',
+    },
+    provenance: {
+      author_type: provenance.author_type ?? 'human',
+      proposer_name: '',
+      known_ai_role: '',
+    },
+    governance: {
+      status: governance.status ?? 'screening_recommendation',
+      moderator_signoff: { moderator_name: null, decision_date: null, notes: null },
+    },
+    terminology_alerts: [],
+  };
+}
+
+/**
  * Maps an open_problems row for authenticated INTERNAL workbench APIs.
  * Merges internal_extra_json in addition to public fields.
  */
@@ -138,6 +185,7 @@ export interface ProposalRow {
   human_verification_steps: string;
   coi_statement: string;
   proposer_name: string;
+  submitter_user_id?: string | null;
   challenge_milestone: string | null;
   challenge_owner: string | null;
   challenge_status: string | null;
@@ -170,6 +218,7 @@ export function mapProposal(row: ProposalRow): StoredProposal {
     human_verification_steps: row.human_verification_steps,
     coi_statement: row.coi_statement,
     proposer_name: row.proposer_name,
+    submitter_user_id: row.submitter_user_id ?? null,
     challenge_milestone: row.challenge_milestone ?? undefined,
     challenge_owner: row.challenge_owner ?? undefined,
     challenge_status: row.challenge_status ?? undefined,
@@ -187,6 +236,7 @@ export interface PeerReviewRow {
   moderation_status: StoredPeerReview['moderation_status'];
   target_id: string;
   reviewer_name: string;
+  submitter_user_id?: string | null;
   stance: PeerReview['stance'];
   summary: string;
   created_at: string;
@@ -202,6 +252,7 @@ export function mapPeerReview(row: PeerReviewRow): StoredPeerReview {
     moderation_status: row.moderation_status,
     target_id: row.target_id,
     reviewer_name: row.reviewer_name,
+    submitter_user_id: row.submitter_user_id ?? null,
     stance: row.stance,
     summary: row.summary,
     created_at: row.created_at,
@@ -297,6 +348,73 @@ export function buildAuditInsert(
       params.before !== undefined ? JSON.stringify(params.before) : null,
       params.after !== undefined ? JSON.stringify(params.after) : null,
       params.reason ?? null,
+      now
+    );
+}
+
+export interface NotificationRow {
+  id: string;
+  user_id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  proposal_id: string | null;
+  review_id: string | null;
+  actor_name: string | null;
+  metadata_json: string;
+  is_read: number;
+  read_at: string | null;
+  created_at: string;
+}
+
+export function mapNotification(row: NotificationRow): UserNotification {
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    proposal_id: row.proposal_id,
+    review_id: row.review_id,
+    actor_name: row.actor_name,
+    metadata: parseJson<Record<string, unknown>>(row.metadata_json, {}),
+    is_read: row.is_read === 1,
+    read_at: row.read_at,
+    created_at: row.created_at,
+  };
+}
+
+export function buildNotificationInsert(
+  db: D1Database,
+  params: {
+    userId: string;
+    kind: NotificationKind;
+    title: string;
+    body: string;
+    proposalId?: string | null;
+    reviewId?: string | null;
+    actorName?: string | null;
+    metadata?: Record<string, unknown>;
+  }
+): D1PreparedStatement {
+  const id = generateId('NTF');
+  const now = new Date().toISOString();
+  return db
+    .prepare(
+      `INSERT INTO user_notifications (
+        id, user_id, kind, title, body, proposal_id, review_id,
+        actor_name, metadata_json, is_read, read_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)`
+    )
+    .bind(
+      id,
+      params.userId,
+      params.kind,
+      params.title,
+      params.body,
+      params.proposalId ?? null,
+      params.reviewId ?? null,
+      params.actorName ?? null,
+      JSON.stringify(params.metadata ?? {}),
       now
     );
 }

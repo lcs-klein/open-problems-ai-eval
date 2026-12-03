@@ -10,35 +10,80 @@ import type {
   TerminologyAlert,
 } from './types';
 
-export type UserRole = 'admin' | 'moderator';
+export type UserRole = 'admin' | 'user';
+
+export type AuthProvider = 'email' | 'github' | 'both';
 
 export type ProposalModerationStatus =
   | 'pending'
   | 'approved'
   | 'rejected'
   | 'deferred'
+  | 'needs_revision'
   | 'spam';
 
 export type ReviewModerationStatus = 'pending' | 'approved' | 'rejected' | 'spam';
+
+export type NotificationKind =
+  | 'proposal_approved'
+  | 'proposal_rejected'
+  | 'proposal_needs_revision'
+  | 'proposal_deferred'
+  | 'review_approved'
+  | 'review_rejected'
+  | 'system';
 
 export interface AuthUser {
   id: string;
   email: string;
   display_name: string;
   role: UserRole;
+  auth_provider: AuthProvider;
+  github_login?: string | null;
+  avatar_url?: string | null;
+  has_password: boolean;
   must_change_password: boolean;
   last_login_at?: string | null;
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+  unread_notifications: number;
+  github_oauth_enabled: boolean;
 }
 
 export interface AdminUserRecord extends AuthUser {
   is_active: boolean;
   created_at: string;
   created_by: string | null;
+  proposal_count: number;
+  review_count: number;
+}
+
+export interface UserNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  proposal_id: string | null;
+  review_id: string | null;
+  actor_name: string | null;
+  metadata: Record<string, unknown>;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationsResponse {
+  unread_count: number;
+  notifications: UserNotification[];
 }
 
 export interface StoredProposal extends ProposalDraft {
   moderation_status: ProposalModerationStatus;
   terminology_alerts: TerminologyAlert[];
+  submitter_user_id?: string | null;
   reviewed_by?: string | null;
   reviewed_by_name?: string | null;
   reviewed_at?: string | null;
@@ -48,6 +93,7 @@ export interface StoredProposal extends ProposalDraft {
 
 export interface StoredPeerReview extends PeerReview {
   moderation_status: ReviewModerationStatus;
+  submitter_user_id?: string | null;
   reviewed_by?: string | null;
   reviewed_by_name?: string | null;
   reviewed_at?: string | null;
@@ -84,6 +130,15 @@ export interface PublicBootstrapResponse {
   bundle: PublicBundle;
   releases: ReleaseRecord[];
   updated_at: string;
+  access_level: 'preview' | 'full';
+  preview_limit?: number;
+  counts?: {
+    open_problems: number;
+    specific_challenges: number;
+    references: number;
+    governance_records: number;
+    releases: number;
+  };
 }
 
 export interface SplitProblemItem {

@@ -1,17 +1,20 @@
 import type {
   AdminUserRecord,
   AuditLogEntry,
+  AuthMeResponse,
   AuthUser,
   CategoryCode,
   GovernanceStatus,
   InternalCrosswalkResponse,
   InternalSourcesResponse,
   ModerationQueueResponse,
+  NotificationsResponse,
   PeerReview,
   ProposalDraft,
   PublicBootstrapResponse,
   PublishProposalRequest,
   ReleaseRecord,
+  StoredProposal,
   TerminologyAlert,
   UserRole,
 } from '@opae/core';
@@ -86,7 +89,17 @@ export const publicApi = {
 };
 
 export const authApi = {
-  me: () => requestJson<{ authenticated: boolean; user: AuthUser | null }>('/api/auth/me'),
+  me: () => requestJson<AuthMeResponse>('/api/auth/me'),
+  register: (payload: {
+    email: string;
+    display_name: string;
+    password: string;
+    turnstile_token: string;
+  }) =>
+    requestJson<{ authenticated: boolean; user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   login: (email: string, password: string) =>
     requestJson<{ authenticated: boolean; user: AuthUser }>('/api/auth/login', {
       method: 'POST',
@@ -98,6 +111,18 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ current_password, new_password }),
     }),
+  getMyProposal: (id: string) =>
+    requestJson<{ proposal: StoredProposal }>(`/api/auth/my-proposals/${encodeURIComponent(id)}`),
+};
+
+export const notificationsApi = {
+  list: () => requestJson<NotificationsResponse>('/api/notifications'),
+  markRead: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    }),
+  markAllRead: () =>
+    requestJson<{ ok: boolean }>('/api/notifications/read-all', { method: 'POST' }),
 };
 
 export const adminApi = {
@@ -115,7 +140,7 @@ export const adminApi = {
   decideProposal: (
     id: string,
     body: {
-      status: 'rejected' | 'deferred' | 'spam';
+      status: 'rejected' | 'deferred' | 'needs_revision' | 'spam';
       rationale: string;
       minority_dissent?: string;
       record_public_decision?: boolean;
@@ -186,6 +211,20 @@ export const adminApi = {
       `/api/admin/audit-logs?limit=${limit}&offset=${offset}`
     ),
   getUsers: () => requestJson<{ users: AdminUserRecord[] }>('/api/admin/users'),
+  exportUsers: async (format: 'csv' | 'json'): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch(`/api/admin/users/export?format=${format}`, {
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      throw new ApiError(String(data.error || `Export failed with HTTP ${res.status}`), res.status);
+    }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const match = cd.match(/filename="([^"]+)"/);
+    const filename =
+      match?.[1] || `opae-users-${new Date().toISOString().slice(0, 10)}.${format}`;
+    return { blob: await res.blob(), filename };
+  },
   createUser: (body: { email: string; display_name: string; role: UserRole; password?: string }) =>
     requestJson<{ ok: boolean; user: AdminUserRecord; temporary_password: string }>(
       '/api/admin/users',

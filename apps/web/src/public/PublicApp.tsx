@@ -1,9 +1,20 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import type { PublicBundle, ReleaseRecord } from '@opae/core';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  AuthUser,
+  PublicBootstrapResponse,
+  PublicBundle,
+  ReleaseRecord,
+  StoredProposal,
+} from '@opae/core';
 import {
+  ChevronDownIcon,
   EditorialMark,
   LanguageToggle,
   LocaleProvider,
+  LockIcon,
+  LogInIcon,
+  LogOutIcon,
+  MailIcon,
   PlusIcon,
   RotateCcwIcon,
   ShieldIcon,
@@ -13,10 +24,14 @@ import {
 import { OpenProblemsTab, type ProblemFilterMode } from '../../../public/src/OpenProblemsTab';
 import { ChallengesTab } from '../../../public/src/ChallengesTab';
 import { MethodsAuditTab, SourcesTab } from '../../../public/src/SourcesMethodsVersionsTabs';
-import type { ProposalPrefill } from '../../../public/src/ProposalDrawer';
-import { publicApi } from '../api/client';
+import { authApi, publicApi } from '../api/client';
+import { AuthModal, ChangePasswordModal } from '../components/AuthModal';
+import { InboxDrawer } from '../components/InboxDrawer';
 import { OnlineGovernanceTab } from './OnlineGovernanceTab';
-import { OnlineProposalDrawer } from './OnlineProposalDrawer';
+import {
+  OnlineProposalDrawer,
+  type OnlineProposalPrefill,
+} from './OnlineProposalDrawer';
 import { PublicVersionsTab } from './PublicVersionsTab';
 
 type TabId = 'problems' | 'challenges' | 'sources' | 'methods' | 'versions' | 'governance';
@@ -51,11 +66,28 @@ function parseHash(): { tab: TabId; itemId?: string; problemFilter?: string } {
 const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   const { t, isZh } = useLocale();
   const initialRoute = parseHash();
+
   const [bundle, setBundle] = useState<PublicBundle | null>(null);
   const [releases, setReleases] = useState<ReleaseRecord[]>([]);
+  const [accessLevel, setAccessLevel] = useState<'preview' | 'full'>('preview');
+  const [serverCounts, setServerCounts] = useState<PublicBootstrapResponse['counts']>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Auth & inbox state
+  const [authChecked, setAuthChecked] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [githubOAuthEnabled, setGithubOAuthEnabled] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
+  const [authPrompt, setAuthPrompt] = useState<string | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [changePwOpen, setChangePwOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Navigation & view state
   const [tab, setTab] = useState<TabId>(initialRoute.tab);
   const [focusedProblemId, setFocusedProblemId] = useState<string>(
     initialRoute.tab === 'problems' && initialRoute.itemId ? initialRoute.itemId : ''
@@ -71,17 +103,41 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   );
   const [reviewTargetId, setReviewTargetId] = useState<string>('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerPrefill, setDrawerPrefill] = useState<ProposalPrefill | null>(null);
+  const [drawerPrefill, setDrawerPrefill] = useState<OnlineProposalPrefill | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const isAuthenticated = Boolean(currentUser);
+  const isPreviewLocked = !isAuthenticated || accessLevel === 'preview';
+
+  const openAuthPrompt = useCallback((message: string | null = null, mode: 'login' | 'register' = 'login') => {
+    setAuthPrompt(message);
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const loadAllData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await publicApi.getBootstrap();
-      setBundle(res.bundle);
-      setReleases(res.releases);
-      setReviewTargetId((prev) => prev || res.bundle.open_problems[0]?.id || '');
+      const [bootRes, meRes] = await Promise.all([
+        publicApi.getBootstrap(),
+        authApi.me().catch(() => ({
+          authenticated: false,
+          user: null,
+          unread_notifications: 0,
+          github_oauth_enabled: false,
+        })),
+      ]);
+      setBundle(bootRes.bundle);
+      setReleases(bootRes.releases);
+      setAccessLevel(bootRes.access_level);
+      setServerCounts(bootRes.counts);
+      setReviewTargetId((prev) => prev || bootRes.bundle.open_problems[0]?.id || '');
+
+      setCurrentUser(meRes.authenticated ? meRes.user : null);
+      setUnreadCount(meRes.unread_notifications ?? 0);
+      setGithubOAuthEnabled(Boolean(meRes.github_oauth_enabled));
+      setAuthChecked(true);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to load agenda data.');
     } finally {
@@ -90,8 +146,98 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadAllData();
+  }, [loadAllData]);
+
+  // Handle GitHub OAuth callback query parameters (?auth=github_ok or ?auth_error=...)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authStatus = params.get('auth');
+    const authError = params.get('auth_error');
+    if (!authStatus && !authError) return;
+
+    const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+    window.history.replaceState(null, '', cleanUrl);
+
+    if (authStatus === 'github_ok') {
+      setToast(t('auth.welcomeBack', 'Welcome back, {name}.', { name: 'GitHub' }));
+    } else if (authError) {
+      const msgMap: Record<string, string> = {
+        github_cancelled: t('auth.errGithubCancelled', 'GitHub sign-in was cancelled.'),
+        github_state_mismatch: t(
+          'auth.errGithubState',
+          'GitHub sign-in security check expired. Please try again.'
+        ),
+        admin_password_only: t(
+          'auth.errGithubAdminOnly',
+          'Administrator accounts must sign in with email and password.'
+        ),
+        account_disabled: t(
+          'auth.errGithubDisabled',
+          'This account has been disabled. Please contact an administrator.'
+        ),
+        github_no_verified_email: t(
+          'auth.errGithubNoEmail',
+          'No verified email was found on your GitHub account. Please register with email.'
+        ),
+        github_not_configured: t(
+          'auth.githubUnavailable',
+          'GitHub OAuth is not configured on this deployment yet. Please sign in or register with email.'
+        ),
+      };
+      openAuthPrompt(
+        msgMap[authError] || t('auth.errGithubFailed', 'GitHub sign-in failed. Please try again.'),
+        'login'
+      );
+    }
+  }, [openAuthPrompt, t]);
+
+  // Enforce gating on initial direct deep links (e.g. #problems/C.F1a or #challenges) when unauthenticated
+  useEffect(() => {
+    if (!authChecked || isAuthenticated) return;
+    if (tab !== 'problems') {
+      setTab('problems');
+      window.history.replaceState(null, '', '#problems');
+      openAuthPrompt(
+        t('auth.promptProblemDetail', 'Please sign in to access full Open Problem details and all sections.')
+      );
+    } else if (focusedProblemId) {
+      setFocusedProblemId('');
+      window.history.replaceState(null, '', '#problems');
+      openAuthPrompt(
+        t('auth.promptProblemDetail', 'Please sign in to inspect full Open Problem details.')
+      );
+    }
+  }, [authChecked, isAuthenticated, tab, focusedProblemId, openAuthPrompt, t]);
+
+  // Refresh unread badge when returning focus to the browser tab
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onFocus = () => {
+      authApi
+        .me()
+        .then((res) => {
+          if (res.authenticated) {
+            setUnreadCount(res.unread_notifications ?? 0);
+          }
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [isAuthenticated]);
+
+  // Close user menu on outside click
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [userMenuOpen]);
 
   const syncHash = useCallback((nextHash: string) => {
     if (window.location.hash !== `#${nextHash}`) {
@@ -102,6 +248,14 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   useEffect(() => {
     const onHashChange = () => {
       const parsed = parseHash();
+      if (!isAuthenticated && (parsed.tab !== 'problems' || parsed.itemId)) {
+        setTab('problems');
+        setFocusedProblemId('');
+        openAuthPrompt(
+          t('auth.promptProblemDetail', 'Please sign in to view full Open Problem details and all sections.')
+        );
+        return;
+      }
       setTab(parsed.tab);
       if (parsed.tab === 'problems') setFocusedProblemId(parsed.itemId ?? '');
       if (parsed.tab === 'challenges') setChallengeProblemFilter(parsed.problemFilter ?? '');
@@ -109,7 +263,58 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [isAuthenticated, openAuthPrompt, t]);
+
+  const handleAuthSuccess = async (user: AuthUser, isNewRegistration: boolean) => {
+    setAuthModalOpen(false);
+    setAuthPrompt(null);
+    setCurrentUser(user);
+    await loadAllData();
+    setToast(
+      isNewRegistration
+        ? t('auth.registeredToast', 'Account created! Welcome, {name}.', { name: user.display_name })
+        : t('auth.welcomeBack', 'Welcome back, {name}.', { name: user.display_name })
+    );
+  };
+
+  const handleLogout = async () => {
+    setUserMenuOpen(false);
+    setInboxOpen(false);
+    await authApi.logout().catch(() => undefined);
+    setCurrentUser(null);
+    setUnreadCount(0);
+    setFocusedProblemId('');
+    setTab('problems');
+    syncHash('problems');
+    await loadAllData();
+    setToast(t('auth.loggedOutToast', 'You have signed out.'));
+  };
+
+  const handleResubmitFromInbox = (proposal: StoredProposal, feedbackNote: string) => {
+    setDrawerPrefill({
+      proposal_type: proposal.proposal_type,
+      target_problem_ids: proposal.target_problem_ids,
+      category: proposal.category,
+      proposed_title: proposal.proposed_title,
+      proposed_description: proposal.proposed_description,
+      what_changed: proposal.what_changed,
+      why_changed: proposal.why_changed,
+      is_original_synthesis: proposal.is_original_synthesis,
+      source_url: proposal.source_url,
+      source_verification: proposal.source_verification,
+      used_ai_assistance: proposal.used_ai_assistance,
+      ai_disclosure_details: proposal.ai_disclosure_details,
+      human_verification_steps: proposal.human_verification_steps,
+      coi_statement: proposal.coi_statement,
+      proposer_name: proposal.proposer_name,
+      challenge_milestone: proposal.challenge_milestone,
+      challenge_owner: proposal.challenge_owner,
+      challenge_status: proposal.challenge_status,
+      contextLabel: `Revising ${proposal.id}`,
+      feedbackNote,
+    });
+    setDrawerOpen(true);
+  };
 
   if (loading && !bundle) {
     return (
@@ -137,7 +342,7 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
               {loadError || t('error.noData', 'No data returned.')}
             </p>
             <div>
-              <button type="button" className="ed-btn is-primary" onClick={() => void loadData()}>
+              <button type="button" className="ed-btn is-primary" onClick={() => void loadAllData()}>
                 <RotateCcwIcon size={14} />
                 <span>{t('common.retry', 'Retry')}</span>
               </button>
@@ -186,7 +391,15 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
     },
   };
 
-  const navigateTab = (next: TabId) => {
+  const navigateTab = (next: TabId, label?: string) => {
+    if (!isAuthenticated && next !== 'problems') {
+      openAuthPrompt(
+        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
+          tab: label || next,
+        })
+      );
+      return;
+    }
     setTab(next);
     if (next === 'challenges') {
       setChallengeProblemFilter('');
@@ -206,6 +419,12 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   };
 
   const handleOpenProblem = (problemId: string) => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        t('auth.promptProblemDetail', 'Please sign in to inspect full Open Problem details.')
+      );
+      return;
+    }
     setFocusedProblemId(problemId);
     setProblemFilterMode('all');
     setTab('problems');
@@ -213,48 +432,86 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
   };
 
   const handleJumpToChallenge = (problemId: string) => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
+          tab: t('nav.challenges', 'Challenges'),
+        })
+      );
+      return;
+    }
     setChallengeProblemFilter(problemId);
     setTab('challenges');
     syncHash(`challenges?problem=${encodeURIComponent(problemId)}`);
   };
 
   const handleOpenSource = (sourceId: string) => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
+          tab: t('nav.sources', 'Sources'),
+        })
+      );
+      return;
+    }
     setFocusedSourceId(sourceId);
     setTab('sources');
     syncHash(`sources/${encodeURIComponent(sourceId)}`);
   };
 
-  const handleOpenProposal = (prefill: ProposalPrefill | null = null) => {
+  const handleOpenProposal = (prefill: OnlineProposalPrefill | null = null) => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        t(
+          'auth.promptProposal',
+          'Please sign in before submitting a proposal so review decisions and revision feedback can be delivered to your inbox.'
+        )
+      );
+      return;
+    }
     setDrawerPrefill(prefill);
     setDrawerOpen(true);
   };
 
   const handleOpenReviewFor = (problemId: string) => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
+          tab: t('nav.governance', 'Governance'),
+        })
+      );
+      return;
+    }
     setReviewTargetId(problemId);
     setTab('governance');
     syncHash('governance');
   };
 
+  const totalOpenProblems = serverCounts?.open_problems ?? bundle.open_problems.length;
+  const totalChallenges = serverCounts?.specific_challenges ?? bundle.specific_challenges.length;
+  const totalRefs = serverCounts?.references ?? bundle.references.length;
   const govRecordCount =
+    serverCounts?.governance_records ??
     (bundle.participation.proposals?.length ?? 0) +
-    (bundle.participation.reviews?.length ?? 0) +
-    (bundle.participation.decisions?.length ?? 0);
+      (bundle.participation.reviews?.length ?? 0) +
+      (bundle.participation.decisions?.length ?? 0);
+  const totalReleases = serverCounts?.releases ?? releases.length;
 
   const navItems: Array<{ id: TabId; label: string; count?: number }> = [
     {
       id: 'problems',
       label: t('nav.problems', 'Open Problems'),
-      count: bundle.open_problems.length,
+      count: totalOpenProblems,
     },
     {
       id: 'challenges',
       label: t('nav.challenges', 'Challenges'),
-      count: bundle.specific_challenges.length,
+      count: totalChallenges,
     },
     {
       id: 'sources',
       label: t('nav.sources', 'Sources'),
-      count: bundle.references.length,
+      count: totalRefs,
     },
     {
       id: 'methods',
@@ -268,9 +525,14 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
     {
       id: 'versions',
       label: t('nav.versions', 'Versions'),
-      count: releases.length > 0 ? releases.length : undefined,
+      count: totalReleases > 0 ? totalReleases : undefined,
     },
   ];
+
+  const userInitial = (currentUser?.display_name || currentUser?.email || 'U')
+    .trim()
+    .charAt(0)
+    .toUpperCase();
 
   return (
     <div className="ed-shell">
@@ -295,16 +557,21 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
           </button>
 
           <div className="ed-topbar-actions">
-            <button
-              type="button"
-              className="ed-btn is-ghost is-sm ed-topbar-editorial"
-              onClick={onGoAdmin}
-              title={t('nav.editorialTitle', 'Co-author & Moderator Login')}
-              aria-label={t('nav.editorialTitle', 'Co-author & Moderator Login')}
-            >
-              <ShieldIcon size={13} />
-              <span className="ed-topbar-editorial-label">{t('nav.editorial', 'Editorial')}</span>
-            </button>
+            {currentUser?.role === 'admin' && (
+              <button
+                type="button"
+                className="ed-btn is-ghost is-sm ed-topbar-editorial"
+                onClick={onGoAdmin}
+                title={t('auth.adminWorkbench', 'Admin Workbench')}
+                aria-label={t('auth.adminWorkbench', 'Admin Workbench')}
+              >
+                <ShieldIcon size={13} />
+                <span className="ed-topbar-editorial-label">
+                  {t('auth.adminWorkbench', 'Admin')}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               className="ed-btn is-primary ed-topbar-cta"
@@ -313,6 +580,138 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
               <PlusIcon size={14} />
               <span>{t('nav.newProposal', 'New Proposal')}</span>
             </button>
+
+            {currentUser ? (
+              <>
+                <button
+                  type="button"
+                  className="ed-mail-btn"
+                  onClick={() => setInboxOpen(true)}
+                  aria-label={t('inbox.openAria', 'Open Message Inbox')}
+                  title={t('inbox.title', 'Message Inbox')}
+                >
+                  <MailIcon size={16} />
+                  {unreadCount > 0 && (
+                    <span className="ed-unread-badge">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                <div className="ed-user-menu" ref={userMenuRef}>
+                  <button
+                    type="button"
+                    className="ed-user-trigger"
+                    aria-expanded={userMenuOpen}
+                    onClick={() => setUserMenuOpen((v) => !v)}
+                  >
+                    {currentUser.avatar_url ? (
+                      <img
+                        src={currentUser.avatar_url}
+                        alt=""
+                        className="ed-avatar"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span className="ed-avatar" aria-hidden="true">
+                        {userInitial}
+                      </span>
+                    )}
+                    <span className="ed-user-name-trunc">{currentUser.display_name}</span>
+                    <ChevronDownIcon size={12} />
+                  </button>
+
+                  {userMenuOpen && (
+                    <div className="ed-user-dropdown" role="menu">
+                      <div className="ed-user-dropdown-head">
+                        <div className="ed-between">
+                          <strong className="ed-small">{currentUser.display_name}</strong>
+                          <span
+                            className={`ed-tag ${currentUser.role === 'admin' ? 'is-ink' : ''}`}
+                          >
+                            {currentUser.role === 'admin'
+                              ? t('auth.roleAdmin', 'Admin')
+                              : t('auth.roleUser', 'User')}
+                          </span>
+                        </div>
+                        <span className="ed-mono ed-small ed-faint">{currentUser.email}</span>
+                        {currentUser.github_login && (
+                          <span className="ed-mono ed-small ed-faint">
+                            GitHub: @{currentUser.github_login}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="ed-user-dropdown-item"
+                        role="menuitem"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          setInboxOpen(true);
+                        }}
+                      >
+                        <MailIcon size={14} />
+                        <span>
+                          {t('inbox.title', 'Message Inbox')}
+                          {unreadCount > 0 ? ` (${unreadCount})` : ''}
+                        </span>
+                      </button>
+
+                      {currentUser.role === 'admin' && (
+                        <button
+                          type="button"
+                          className="ed-user-dropdown-item"
+                          role="menuitem"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onGoAdmin();
+                          }}
+                        >
+                          <ShieldIcon size={14} />
+                          <span>{t('auth.adminWorkbench', 'Admin Workbench')}</span>
+                        </button>
+                      )}
+
+                      {currentUser.has_password && (
+                        <button
+                          type="button"
+                          className="ed-user-dropdown-item"
+                          role="menuitem"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            setChangePwOpen(true);
+                          }}
+                        >
+                          <LockIcon size={14} />
+                          <span>{t('auth.changePassword', 'Change Password')}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="ed-user-dropdown-item is-danger"
+                        role="menuitem"
+                        onClick={() => void handleLogout()}
+                      >
+                        <LogOutIcon size={14} />
+                        <span>{t('auth.signOut', 'Sign Out')}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="ed-btn is-sm"
+                onClick={() => openAuthPrompt(null, 'login')}
+              >
+                <LogInIcon size={14} />
+                <span>{t('auth.signInRegister', 'Sign In / Register')}</span>
+              </button>
+            )}
+
             <LanguageToggle />
           </div>
         </div>
@@ -347,25 +746,29 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
         </section>
 
         <nav className="ed-masthead-tabs" aria-label="Primary navigation">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="ed-masthead-tab"
-              aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => {
-                if (item.id === 'problems') {
-                  setProblemFilterMode('all');
-                }
-                navigateTab(item.id);
-              }}
-            >
-              <span>{item.label}</span>
-              {item.count !== undefined && (
-                <span className="ed-masthead-tab-count">{item.count}</span>
-              )}
-            </button>
-          ))}
+          {navItems.map((item) => {
+            const lockedTab = !isAuthenticated && item.id !== 'problems';
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="ed-masthead-tab"
+                aria-current={tab === item.id ? 'page' : undefined}
+                onClick={() => {
+                  if (item.id === 'problems') {
+                    setProblemFilterMode('all');
+                  }
+                  navigateTab(item.id, item.label);
+                }}
+              >
+                <span>{item.label}</span>
+                {item.count !== undefined && (
+                  <span className="ed-masthead-tab-count">{item.count}</span>
+                )}
+                {lockedTab && <LockIcon size={11} className="ed-tab-lock-icon" />}
+              </button>
+            );
+          })}
         </nav>
 
         {tab !== 'problems' && (
@@ -383,10 +786,19 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
           {tab === 'problems' && (
             <OpenProblemsTab
               bundle={bundle}
-              selectedId={focusedProblemId}
+              selectedId={isPreviewLocked ? '' : focusedProblemId}
               filterMode={problemFilterMode}
               onFilterModeChange={setProblemFilterMode}
               onSelectProblem={(id) => {
+                if (isPreviewLocked) {
+                  openAuthPrompt(
+                    t(
+                      'auth.promptProblemDetail',
+                      'Please sign in to inspect full Open Problem details and access the complete agenda.'
+                    )
+                  );
+                  return;
+                }
                 setFocusedProblemId(id);
                 syncHash(id ? `problems/${encodeURIComponent(id)}` : 'problems');
               }}
@@ -395,9 +807,12 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
               onPropose={handleOpenProposal}
               onOpenReview={handleOpenReviewFor}
               onNotify={setToast}
+              isPreviewLocked={isPreviewLocked}
+              totalProblemsCount={totalOpenProblems}
+              onRequireAuth={(reason) => openAuthPrompt(reason ?? null, 'login')}
             />
           )}
-          {tab === 'challenges' && (
+          {tab === 'challenges' && isAuthenticated && (
             <ChallengesTab
               bundle={bundle}
               problemFilter={challengeProblemFilter}
@@ -409,7 +824,7 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
               onProposeChallengeUpdate={handleOpenProposal}
             />
           )}
-          {tab === 'sources' && (
+          {tab === 'sources' && isAuthenticated && (
             <SourcesTab
               bundle={bundle}
               highlightedSourceId={focusedSourceId}
@@ -417,17 +832,20 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
               onOpenProblem={handleOpenProblem}
             />
           )}
-          {tab === 'methods' && <MethodsAuditTab bundle={bundle} onNotify={setToast} />}
-          {tab === 'versions' && (
+          {tab === 'methods' && isAuthenticated && (
+            <MethodsAuditTab bundle={bundle} onNotify={setToast} />
+          )}
+          {tab === 'versions' && isAuthenticated && (
             <PublicVersionsTab
               bundle={bundle}
               releases={releases}
               onOpenProblem={handleOpenProblem}
             />
           )}
-          {tab === 'governance' && (
+          {tab === 'governance' && isAuthenticated && (
             <OnlineGovernanceTab
               bundle={bundle}
+              currentUser={currentUser}
               initialTargetId={reviewTargetId}
               onNewProposal={() => handleOpenProposal(null)}
               onOpenProblem={handleOpenProblem}
@@ -442,9 +860,46 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
         open={drawerOpen}
         bundle={bundle}
         prefill={drawerPrefill}
+        defaultAuthorName={currentUser?.display_name}
         onClose={() => setDrawerOpen(false)}
         onNotify={setToast}
       />
+
+      <AuthModal
+        open={authModalOpen}
+        initialMode={authModalMode}
+        promptMessage={authPrompt}
+        githubOAuthEnabled={githubOAuthEnabled}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setAuthPrompt(null);
+        }}
+        onAuthenticated={(u, isNew) => void handleAuthSuccess(u, isNew)}
+      />
+
+      {currentUser && (
+        <InboxDrawer
+          open={inboxOpen}
+          onClose={() => setInboxOpen(false)}
+          onUnreadCountChange={setUnreadCount}
+          onResubmitProposal={handleResubmitFromInbox}
+          onNotify={setToast}
+        />
+      )}
+
+      {currentUser && currentUser.has_password && (
+        <ChangePasswordModal
+          open={changePwOpen || currentUser.must_change_password}
+          user={currentUser}
+          forceChange={currentUser.must_change_password}
+          onClose={() => setChangePwOpen(false)}
+          onSuccess={() => {
+            setChangePwOpen(false);
+            setCurrentUser((prev) => (prev ? { ...prev, must_change_password: false } : null));
+            setToast(t('auth.passwordUpdated', 'Password updated.'));
+          }}
+        />
+      )}
 
       <Toast message={toast} onDismiss={() => setToast(null)} />
 
@@ -456,9 +911,11 @@ const PublicAppShell: React.FC<{ onGoAdmin: () => void }> = ({ onGoAdmin }) => {
           )}
         </span>
         <div className="ed-inline" style={{ gap: '12px' }}>
-          <button type="button" className="ed-btn is-ghost is-sm" onClick={onGoAdmin}>
-            {t('footer.editorialLogin', 'Editorial Login')}
-          </button>
+          {currentUser?.role === 'admin' && (
+            <button type="button" className="ed-btn is-ghost is-sm" onClick={onGoAdmin}>
+              {t('auth.adminWorkbench', 'Admin Workbench')}
+            </button>
+          )}
           <span className="ed-mono">
             Schema v{bundle.schema_version} · {bundle.participation.current_version}
           </span>

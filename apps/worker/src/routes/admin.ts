@@ -4,9 +4,11 @@ import {
   checkTerminology,
   type AdminUserRecord,
   type AuditLogEntry,
+  type AuthProvider,
   type CategoryCode,
   type GovernanceStatus,
   type ModerationQueueResponse,
+  type NotificationKind,
   type PublishProposalRequest,
   type UserRole,
 } from '@opae/core';
@@ -15,6 +17,7 @@ import { requireAdmin, requireAuth } from '../middleware/auth';
 import { generateId, generateRandomPassword, hashPassword } from '../services/crypto';
 import {
   buildAuditInsert,
+  buildNotificationInsert,
   loadTerminologyRules,
   mapDecision,
   mapPeerReview,
@@ -36,8 +39,8 @@ import {
 
 export const adminRoutes = new Hono<AppEnv>();
 
-// All /api/admin/* endpoints require authentication
-adminRoutes.use('*', requireAuth);
+// Strictly ALL /api/admin/* endpoints require an authenticated ADMIN session
+adminRoutes.use('*', requireAuth, requireAdmin);
 
 // --- 1. Moderation Queue ---
 adminRoutes.get('/queue', async (c) => {
@@ -101,24 +104,27 @@ adminRoutes.post('/proposals/:id/publish', async (c) => {
   }
 });
 
-// Defer, reject, or mark spam (moderator + admin)
+// Defer, reject, request revision, or mark spam (admin)
 adminRoutes.post('/proposals/:id/decide', async (c) => {
   const user = c.get('user')!;
   const id = c.req.param('id');
   const body = (await c.req.json().catch(() => null)) as {
-    status?: 'rejected' | 'deferred' | 'spam';
+    status?: 'rejected' | 'deferred' | 'needs_revision' | 'spam';
     rationale?: string;
     minority_dissent?: string;
     record_public_decision?: boolean;
   } | null;
 
   const nextStatus = body?.status;
-  if (!nextStatus || !['rejected', 'deferred', 'spam'].includes(nextStatus)) {
-    return c.json({ error: 'status must be rejected, deferred, or spam.' }, 400);
+  if (!nextStatus || !['rejected', 'deferred', 'needs_revision', 'spam'].includes(nextStatus)) {
+    return c.json(
+      { error: 'status must be rejected, deferred, needs_revision, or spam.' },
+      400
+    );
   }
   const rationale = (body?.rationale || '').trim();
   if (nextStatus !== 'spam' && rationale.length < 5) {
-    return c.json({ error: 'Please provide a decision rationale (>= 5 chars).' }, 400);
+    return c.json({ error: 'Please provide feedback or rationale (>= 5 chars).' }, 400);
   }
 
   const row = await c.env.DB.prepare('SELECT * FROM proposals WHERE id = ?')
@@ -171,6 +177,46 @@ adminRoutes.post('/proposals/:id/decide', async (c) => {
     })
   );
 
+  // Send in-app inbox message to the proposal submitter
+  if (proposal.submitter_user_id && nextStatus !== 'spam') {
+    const kindMap: Record<'rejected' | 'deferred' | 'needs_revision', NotificationKind> = {
+      rejected: 'proposal_rejected',
+      needs_revision: 'proposal_needs_revision',
+      deferred: 'proposal_deferred',
+    };
+    const titleMap: Record<'rejected' | 'deferred' | 'needs_revision', string> = {
+      rejected: `Proposal ${proposal.id} Rejected`,
+      needs_revision: `Revision Requested for Proposal ${proposal.id}`,
+      deferred: `Proposal ${proposal.id} Deferred`,
+    };
+    const subjectLabel =
+      proposal.proposed_title || proposal.target_problem_ids.join(', ') || proposal.id;
+    const bodyText =
+      nextStatus === 'needs_revision'
+        ? `An administrator has requested revisions to your proposal ("${subjectLabel}"):\n\n${rationale}`
+        : nextStatus === 'rejected'
+          ? `Your proposal ("${subjectLabel}") was not accepted.\n\nReason: ${rationale}`
+          : `Your proposal ("${subjectLabel}") has been deferred for further review.\n\nNotes: ${rationale}`;
+
+    statements.push(
+      buildNotificationInsert(c.env.DB, {
+        userId: proposal.submitter_user_id,
+        kind: kindMap[nextStatus],
+        title: titleMap[nextStatus],
+        body: bodyText,
+        proposalId: proposal.id,
+        actorName: user.display_name,
+        metadata: {
+          status: nextStatus,
+          proposal_type: proposal.proposal_type,
+          proposed_title: proposal.proposed_title,
+          target_problem_ids: proposal.target_problem_ids,
+          can_resubmit: nextStatus === 'needs_revision' || nextStatus === 'rejected',
+        },
+      })
+    );
+  }
+
   await c.env.DB.batch(statements);
   return c.json({ ok: true, id, moderation_status: nextStatus, decision_id: decisionId });
 });
@@ -195,13 +241,14 @@ adminRoutes.post('/reviews/:id/moderate', async (c) => {
   if (!row) return c.json({ error: `Peer review ${id} not found.` }, 404);
 
   const now = new Date().toISOString();
-  await c.env.DB.batch([
+  const cleanNotes = body?.notes?.trim() || null;
+  const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `UPDATE peer_reviews
        SET moderation_status = ?, reviewed_by = ?, reviewed_by_name = ?,
            reviewed_at = ?, review_notes = ?
        WHERE id = ?`
-    ).bind(nextStatus, user.id, user.display_name, now, body?.notes?.trim() || null, id),
+    ).bind(nextStatus, user.id, user.display_name, now, cleanNotes, id),
     buildAuditInsert(c.env.DB, {
       actor: user,
       action: `review.${nextStatus}`,
@@ -209,9 +256,39 @@ adminRoutes.post('/reviews/:id/moderate', async (c) => {
       entityId: id,
       before: { moderation_status: row.moderation_status },
       after: { moderation_status: nextStatus },
-      reason: body?.notes?.trim() || `Review marked ${nextStatus}`,
+      reason: cleanNotes || `Review marked ${nextStatus}`,
     }),
-  ]);
+  ];
+
+  if (row.submitter_user_id && nextStatus !== 'spam') {
+    const kind: NotificationKind =
+      nextStatus === 'approved' ? 'review_approved' : 'review_rejected';
+    const title =
+      nextStatus === 'approved'
+        ? `Peer Review ${id} Approved`
+        : `Peer Review ${id} Rejected`;
+    const bodyText =
+      nextStatus === 'approved'
+        ? `Your peer review on ${row.target_id} has been approved and published.${cleanNotes ? `\n\nNotes: ${cleanNotes}` : ''}`
+        : `Your peer review on ${row.target_id} was rejected.${cleanNotes ? `\n\nReason: ${cleanNotes}` : ''}`;
+
+    statements.push(
+      buildNotificationInsert(c.env.DB, {
+        userId: row.submitter_user_id,
+        kind,
+        title,
+        body: bodyText,
+        reviewId: id,
+        actorName: user.display_name,
+        metadata: {
+          status: nextStatus,
+          target_id: row.target_id,
+        },
+      })
+    );
+  }
+
+  await c.env.DB.batch(statements);
 
   return c.json({ ok: true, id, moderation_status: nextStatus });
 });
@@ -649,37 +726,170 @@ adminRoutes.get('/audit-logs', async (c) => {
   });
 });
 
-// --- 5. Admin-Only User Account Management ---
-adminRoutes.get('/users', requireAdmin, async (c) => {
-  const res = await c.env.DB.prepare(
-    `SELECT id, email, display_name, role, is_active, must_change_password,
-            created_at, created_by, last_login_at
-     FROM users ORDER BY created_at ASC`
-  ).all<{
-    id: string;
-    email: string;
-    display_name: string;
-    role: UserRole;
-    is_active: number;
-    must_change_password: number;
-    created_at: string;
-    created_by: string | null;
-    last_login_at: string | null;
-  }>();
+// --- 5. Admin-Only User Account Management & Data Export ---
+interface AdminUserQueryRow {
+  id: string;
+  email: string;
+  display_name: string;
+  role: UserRole;
+  auth_provider: AuthProvider;
+  github_login: string | null;
+  avatar_url: string | null;
+  has_password: number;
+  is_active: number;
+  must_change_password: number;
+  created_at: string;
+  created_by: string | null;
+  last_login_at: string | null;
+  proposal_count: number;
+  review_count: number;
+}
 
-  const users: AdminUserRecord[] = (res.results || []).map((u) => ({
+async function fetchAllAdminUsers(db: D1Database): Promise<AdminUserRecord[]> {
+  const res = await db
+    .prepare(
+      `SELECT u.id, u.email, u.display_name, u.role, u.auth_provider,
+              u.github_login, u.avatar_url,
+              CASE WHEN u.password_hash IS NOT NULL AND u.password_hash != '' THEN 1 ELSE 0 END AS has_password,
+              u.is_active, u.must_change_password, u.created_at, u.created_by, u.last_login_at,
+              (SELECT COUNT(*) FROM proposals p WHERE p.submitter_user_id = u.id) AS proposal_count,
+              (SELECT COUNT(*) FROM peer_reviews r WHERE r.submitter_user_id = u.id) AS review_count
+       FROM users u
+       ORDER BY CASE u.role WHEN 'admin' THEN 0 ELSE 1 END, u.created_at DESC`
+    )
+    .all<AdminUserQueryRow>();
+
+  return (res.results || []).map((u) => ({
     id: u.id,
     email: u.email,
     display_name: u.display_name,
     role: u.role,
+    auth_provider: u.auth_provider || 'email',
+    github_login: u.github_login,
+    avatar_url: u.avatar_url,
+    has_password: u.has_password === 1,
     is_active: u.is_active === 1,
     must_change_password: u.must_change_password === 1,
     created_at: u.created_at,
     created_by: u.created_by,
     last_login_at: u.last_login_at,
+    proposal_count: Number(u.proposal_count ?? 0),
+    review_count: Number(u.review_count ?? 0),
   }));
+}
 
+function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  // Neutralize spreadsheet formula injection on untrusted leading characters
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+adminRoutes.get('/users', requireAdmin, async (c) => {
+  const users = await fetchAllAdminUsers(c.env.DB);
+  c.header('Cache-Control', 'no-store');
   return c.json({ users });
+});
+
+adminRoutes.get('/users/export', requireAdmin, async (c) => {
+  const actor = c.get('user')!;
+  const format = (c.req.query('format') || 'csv').toLowerCase() === 'json' ? 'json' : 'csv';
+  const users = await fetchAllAdminUsers(c.env.DB);
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  await c.env.DB.batch([
+    buildAuditInsert(c.env.DB, {
+      actor,
+      action: 'user.export',
+      entityType: 'user',
+      entityId: 'ALL',
+      after: { format, exported_count: users.length },
+      reason: `Admin exported ${users.length} user records as ${format.toUpperCase()}`,
+    }),
+  ]);
+
+  c.header('Cache-Control', 'no-store');
+
+  if (format === 'json') {
+    const payload = JSON.stringify(
+      {
+        exported_at: new Date().toISOString(),
+        exported_by: actor.email,
+        total_users: users.length,
+        users: users.map((u) => ({
+          id: u.id,
+          email: u.email,
+          display_name: u.display_name,
+          role: u.role,
+          auth_provider: u.auth_provider,
+          github_login: u.github_login ?? null,
+          is_active: u.is_active,
+          created_at: u.created_at,
+          last_login_at: u.last_login_at ?? null,
+          proposal_count: u.proposal_count,
+          review_count: u.review_count,
+        })),
+      },
+      null,
+      2
+    );
+    return new Response(payload, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="opae-users-${dateStamp}.json"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  const headers = [
+    'id',
+    'email',
+    'display_name',
+    'role',
+    'auth_provider',
+    'github_login',
+    'status',
+    'created_at',
+    'last_login_at',
+    'proposal_count',
+    'review_count',
+  ];
+  const lines = [
+    headers.join(','),
+    ...users.map((u) =>
+      [
+        u.id,
+        u.email,
+        u.display_name,
+        u.role,
+        u.auth_provider,
+        u.github_login ?? '',
+        u.is_active ? 'active' : 'disabled',
+        u.created_at,
+        u.last_login_at ?? '',
+        u.proposal_count,
+        u.review_count,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    ),
+  ];
+
+  // UTF-8 BOM ensures Microsoft Excel opens Chinese/Unicode names cleanly
+  const csvBody = `\uFEFF${lines.join('\r\n')}\r\n`;
+  return new Response(csvBody, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="opae-users-${dateStamp}.csv"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 });
 
 adminRoutes.post('/users', requireAdmin, async (c) => {
@@ -693,7 +903,7 @@ adminRoutes.post('/users', requireAdmin, async (c) => {
 
   const email = (body?.email || '').trim().toLowerCase();
   const displayName = (body?.display_name || '').trim();
-  const role: UserRole = body?.role === 'admin' ? 'admin' : 'moderator';
+  const role: UserRole = body?.role === 'admin' ? 'admin' : 'user';
   if (!email || !email.includes('@') || !displayName) {
     return c.json({ error: 'Valid email and display_name are required.' }, 400);
   }
@@ -712,8 +922,10 @@ adminRoutes.post('/users', requireAdmin, async (c) => {
 
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO users (id, email, display_name, role, password_hash, password_salt, is_active, must_change_password, created_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
+      `INSERT INTO users (
+        id, email, display_name, role, password_hash, password_salt,
+        auth_provider, is_active, must_change_password, created_at, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, 'email', 1, 1, ?, ?)`
     ).bind(id, email, displayName, role, hashHex, saltHex, now, actor.id),
     buildAuditInsert(c.env.DB, {
       actor,
@@ -721,14 +933,27 @@ adminRoutes.post('/users', requireAdmin, async (c) => {
       entityType: 'user',
       entityId: id,
       after: { email, display_name: displayName, role },
-      reason: 'Invited editorial member',
+      reason: 'Admin created account',
     }),
   ]);
 
   return c.json(
     {
       ok: true,
-      user: { id, email, display_name: displayName, role, is_active: true, must_change_password: true },
+      user: {
+        id,
+        email,
+        display_name: displayName,
+        role,
+        auth_provider: 'email',
+        has_password: true,
+        is_active: true,
+        must_change_password: true,
+        created_at: now,
+        created_by: actor.id,
+        proposal_count: 0,
+        review_count: 0,
+      },
       temporary_password: initialPassword,
     },
     201
@@ -747,20 +972,27 @@ adminRoutes.patch('/users/:id', requireAdmin, async (c) => {
   if (!body) return c.json({ error: 'Invalid JSON body.' }, 400);
 
   const target = await c.env.DB.prepare(
-    'SELECT id, email, display_name, role, is_active FROM users WHERE id = ?'
+    'SELECT id, email, display_name, role, auth_provider, is_active FROM users WHERE id = ?'
   )
     .bind(id)
-    .first<{ id: string; email: string; display_name: string; role: UserRole; is_active: number }>();
+    .first<{
+      id: string;
+      email: string;
+      display_name: string;
+      role: UserRole;
+      auth_provider: AuthProvider;
+      is_active: number;
+    }>();
   if (!target) return c.json({ error: 'User not found.' }, 404);
 
   // Guard: admin cannot deactivate or demote themselves
-  if (id === actor.id && (body.is_active === false || body.role === 'moderator')) {
+  if (id === actor.id && (body.is_active === false || body.role === 'user')) {
     return c.json({ error: 'You cannot deactivate or demote your own admin account.' }, 400);
   }
 
   const nextName = (body.display_name ?? target.display_name).trim();
   const nextRole: UserRole =
-    body.role === 'admin' || body.role === 'moderator' ? body.role : target.role;
+    body.role === 'admin' || body.role === 'user' ? body.role : target.role;
   const nextActive = body.is_active === undefined ? target.is_active : body.is_active ? 1 : 0;
 
   const stmts: D1PreparedStatement[] = [];
@@ -769,10 +1001,15 @@ adminRoutes.patch('/users/:id', requireAdmin, async (c) => {
   if (body.reset_password) {
     tempPassword = generateRandomPassword(16);
     const { hashHex, saltHex } = await hashPassword(tempPassword);
+    const nextProvider: AuthProvider =
+      target.auth_provider === 'github' ? 'both' : target.auth_provider || 'email';
     stmts.push(
       c.env.DB.prepare(
-        `UPDATE users SET display_name = ?, role = ?, is_active = ?, password_hash = ?, password_salt = ?, must_change_password = 1 WHERE id = ?`
-      ).bind(nextName, nextRole, nextActive, hashHex, saltHex, id),
+        `UPDATE users
+         SET display_name = ?, role = ?, is_active = ?, auth_provider = ?,
+             password_hash = ?, password_salt = ?, must_change_password = 1
+         WHERE id = ?`
+      ).bind(nextName, nextRole, nextActive, nextProvider, hashHex, saltHex, id),
       c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id)
     );
   } else {

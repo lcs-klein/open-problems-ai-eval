@@ -12,6 +12,7 @@ import {
 import { generateId } from './crypto';
 import {
   buildAuditInsert,
+  buildNotificationInsert,
   mapChallenge,
   mapPublicOpenProblem,
   parseJson,
@@ -549,6 +550,49 @@ export async function publishProposalTransaction(
       reason: rationale,
     })
   );
+
+  // Notify the submitting user in their in-app inbox
+  if (proposal.submitter_user_id) {
+    const titleEdited =
+      Boolean(input.title && proposal.proposed_title && input.title.trim() !== proposal.proposed_title.trim());
+    const descEdited =
+      Boolean(
+        input.description &&
+          proposal.proposed_description &&
+          input.description.trim() !== proposal.proposed_description.trim()
+      );
+    const wasModifiedByEditor = titleEdited || descEdited;
+    const notesText = (input.review_notes || rationale).trim();
+    const subjectLabel = proposal.proposed_title || proposal.target_problem_ids.join(', ') || proposal.id;
+    const bodyParts = [
+      wasModifiedByEditor
+        ? `Your proposal (${proposal.id}: "${subjectLabel}") has been approved and published with editorial refinements.`
+        : `Your proposal (${proposal.id}: "${subjectLabel}") has been approved and published live.`,
+      `Affected entries: ${affectedIds.join(', ') || decisionTargetId || proposal.id}.`,
+      `Moderator notes: ${notesText}`,
+    ];
+
+    statements.push(
+      buildNotificationInsert(db, {
+        userId: proposal.submitter_user_id,
+        kind: 'proposal_approved',
+        title: wasModifiedByEditor
+          ? `Proposal ${proposal.id} Approved (with editorial edits)`
+          : `Proposal ${proposal.id} Approved & Published`,
+        body: bodyParts.join('\n\n'),
+        proposalId: proposal.id,
+        actorName: actor.display_name,
+        metadata: {
+          status: 'approved',
+          decision_id: decisionId,
+          affected_ids: affectedIds,
+          proposal_type: proposal.proposal_type,
+          proposed_title: proposal.proposed_title,
+          modified_by_editor: wasModifiedByEditor,
+        },
+      })
+    );
+  }
 
   await db.batch(statements);
 

@@ -39,8 +39,8 @@ if (!opts.email || !opts.email.includes('@')) {
   console.error('Usage: node scripts/create_admin.mjs [--local|--remote] --email <email> --name "<name>" [--password "<pw>"]');
   process.exit(1);
 }
-if (!['admin', 'moderator'].includes(opts.role)) {
-  console.error('Role must be "admin" or "moderator".');
+if (!['admin', 'user'].includes(opts.role)) {
+  console.error('Role must be "admin" or "user".');
   process.exit(1);
 }
 

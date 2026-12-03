@@ -56,7 +56,7 @@ function ensureTurnstileScript(): Promise<void> {
 }
 
 export const TurnstileWidget: React.FC<{
-  action: 'proposal_submit' | 'review_submit';
+  action: 'proposal_submit' | 'review_submit' | 'register';
   resetNonce: number;
   onTokenChange: (token: string) => void;
 }> = ({ action, resetNonce, onTokenChange }) => {

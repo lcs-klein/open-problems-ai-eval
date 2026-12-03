@@ -44,14 +44,14 @@ export const LoginPage: React.FC<{
         <form className="ed-panel ed-form" onSubmit={handleSubmit}>
           <div className="ed-inline" style={{ gap: '8px' }}>
             <ShieldIcon size={18} />
-            <span className="ed-section-label">Invite-Only Editorial Workbench</span>
+            <span className="ed-section-label">Administrator Workbench</span>
           </div>
           <h1 className="ed-panel-title" style={{ fontSize: '20px' }}>
-            Co-Author &amp; Moderator Sign In
+            Administrator Sign In
           </h1>
           <p className="ed-small ed-muted">
-            Sign in with your invited editorial email and password to moderate community
-            submissions, publish agenda updates, and access internal unredacted evidence.
+            Only administrator accounts can enter the backend workbench. Sign in with your
+            administrator email and password (GitHub login is disabled for admin accounts).
           </p>
 
           <label className="ed-field">

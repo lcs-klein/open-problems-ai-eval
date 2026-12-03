@@ -2,11 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: typeof DatabaseSyncType };
-import type { PublicBootstrapResponse } from '@opae/core';
+import type {
+  AuthMeResponse,
+  NotificationsResponse,
+  PublicBootstrapResponse,
+} from '@opae/core';
 import type { AppBindings } from './env';
 import { createApp } from './index';
 import { hashPassword } from './services/crypto';
@@ -106,9 +110,16 @@ function createSqliteD1(sqlite: DatabaseSyncType): D1Database {
   return db as unknown as D1Database;
 }
 
-function extractCookie(res: Response): string {
-  const raw = res.headers.get('set-cookie') || '';
-  return raw.split(';')[0] || '';
+function extractCookie(res: Response, name = 'opae_session'): string {
+  const setCookies =
+    typeof (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function'
+      ? (res.headers as unknown as { getSetCookie: () => string[] }).getSetCookie()
+      : [res.headers.get('set-cookie') || ''];
+  for (const raw of setCookies) {
+    const pair = raw.split(';')[0] || '';
+    if (pair.startsWith(`${name}=`)) return pair;
+  }
+  return '';
 }
 
 describe('OPAE Worker API integration', () => {
@@ -118,24 +129,22 @@ describe('OPAE Worker API integration', () => {
 
   beforeEach(async () => {
     sqlite = new DatabaseSync(':memory:');
-    const migrationSql = fs.readFileSync(
+    const migration0001 = fs.readFileSync(
       path.resolve(process.cwd(), 'apps/worker/migrations/0001_init.sql'),
       'utf8'
     );
-    sqlite.exec(migrationSql);
+    const migration0003 = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/worker/migrations/0003_user_auth_and_notifications.sql'),
+      'utf8'
+    );
+    sqlite.exec(migration0001);
 
     const db = createSqliteD1(sqlite);
-    env = {
-      DB: db,
-      ENVIRONMENT: 'test',
-      TURNSTILE_SECRET_KEY: '',
-    };
-    app = createApp();
-
     const now = new Date().toISOString();
     const adminPw = await hashPassword('AdminPass1234!');
-    const modPw = await hashPassword('ModPass12345!');
+    const legacyModPw = await hashPassword('ModPass12345!');
 
+    // Seed pre-0003 users (including a legacy moderator row to verify migration 0003 upgrades it to admin)
     await db.batch([
       db
         .prepare(
@@ -146,9 +155,33 @@ describe('OPAE Worker API integration', () => {
       db
         .prepare(
           `INSERT INTO users (id, email, display_name, role, password_hash, password_salt, is_active, must_change_password, created_at)
-           VALUES ('USR-MOD', 'mod@test.org', 'Co-Author Mod', 'moderator', ?, ?, 1, 0, ?)`
+           VALUES ('USR-LEGACY-MOD', 'mod@test.org', 'Legacy Co-Author', 'moderator', ?, ?, 1, 0, ?)`
         )
-        .bind(modPw.hashHex, modPw.saltHex, now),
+        .bind(legacyModPw.hashHex, legacyModPw.saltHex, now),
+    ]);
+
+    // Apply migration 0003 on top of existing data
+    sqlite.exec(migration0003);
+
+    env = {
+      DB: db,
+      ENVIRONMENT: 'test',
+      TURNSTILE_SECRET_KEY: '',
+      GITHUB_CLIENT_ID: 'gh-test-client-id',
+      GITHUB_CLIENT_SECRET: 'gh-test-client-secret',
+    };
+    app = createApp();
+
+    const userPw = await hashPassword('UserPass1234!');
+    const seedStmts: D1PreparedStatement[] = [
+      db
+        .prepare(
+          `INSERT INTO users (
+            id, email, display_name, role, password_hash, password_salt,
+            auth_provider, is_active, must_change_password, created_at, created_by
+          ) VALUES ('USR-REGULAR', 'user@test.org', 'Dr. Community', 'user', ?, ?, 'email', 1, 0, ?, 'self_register')`
+        )
+        .bind(userPw.hashHex, userPw.saltHex, now),
       db
         .prepare(
           `INSERT INTO agenda_meta (key, value_json, updated_at) VALUES ('terminology_rules', ?, ?)`
@@ -173,23 +206,6 @@ describe('OPAE Worker API integration', () => {
         .bind(now),
       db
         .prepare(
-          `INSERT INTO open_problems (
-            id, category, title, description, scores_json, paper_section_id,
-            manuscript_alignment, status, lineage_json, provenance_json,
-            governance_json, terminology_alerts_json, public_extra_json,
-            internal_extra_json, sort_order, updated_at
-          ) VALUES (
-            'C.F1a', 'F', 'Original Title', 'Original description of capabilities.',
-            '[4,3,3,2,2]', '1.1', 'aligned', 'active',
-            '{"what_changed":"Initial","why_changed":"Baseline","justification_status":"documented"}',
-            '{"author_type":"human","proposer_name":"Authors","known_ai_role":"None"}',
-            '{"status":"screening_recommendation","moderator_signoff":{"moderator_name":null,"decision_date":null,"notes":null}}',
-            '[]', '{"reference_ids":["S001"]}', '{"expert_ids":["E01"],"notes":"内部中文批注绝不能公开"}', 0, ?
-          )`
-        )
-        .bind(now),
-      db
-        .prepare(
           `INSERT INTO specific_challenges (
             id, title, kind, problem_ids_json, status, owners_json, evidence_json, extra_json, is_active, sort_order, updated_at
           ) VALUES ('SC.1', 'Benchmark Challenge', 'Empirical', '["C.F1a"]', 'Open for owners', '[]', '[]', '{}', 1, 0, ?)`
@@ -200,7 +216,43 @@ describe('OPAE Worker API integration', () => {
           `INSERT INTO internal_experts (id, expert, wording, wording_en, payload_json, sort_order)
            VALUES ('E01', 'Expert A', '这是内部中文专家反馈', 'Internal feedback', '{"id":"E01","wording":"这是内部中文专家反馈"}', 0)`
         ),
-    ]);
+    ];
+
+    // Seed 7 Open Problems to test unauthenticated 5-item server-side preview truncation
+    const problemIds = ['C.F1a', 'C.F2a', 'C.T1a', 'C.V1a', 'C.D1a', 'C.L1a', 'C.I1a'];
+    problemIds.forEach((pid, idx) => {
+      seedStmts.push(
+        db
+          .prepare(
+            `INSERT INTO open_problems (
+              id, category, title, description, scores_json, paper_section_id,
+              manuscript_alignment, status, lineage_json, provenance_json,
+              governance_json, terminology_alerts_json, public_extra_json,
+              internal_extra_json, sort_order, updated_at
+            ) VALUES (
+              ?, 'F', ?, ?, '[4,3,3,2,2]', '1.1', 'aligned', 'active',
+              '{"what_changed":"Initial","why_changed":"Baseline justification detail","justification_status":"documented"}',
+              '{"author_type":"human","proposer_name":"Authors","known_ai_role":"None"}',
+              '{"status":"screening_recommendation","moderator_signoff":{"moderator_name":null,"decision_date":null,"notes":null}}',
+              '[]', '{"reference_ids":["S001"],"research_targets":["Target Alpha"]}',
+              '{"expert_ids":["E01"],"notes":"内部中文批注绝不能公开"}', ?, ?
+            )`
+          )
+          .bind(
+            pid,
+            idx === 0 ? 'Original Title' : `Open Problem ${pid}`,
+            `Detailed scientific description for ${pid} covering capabilities and evaluation protocols in depth beyond 150 characters so that preview truncation can be verified reliably in integration tests.`,
+            idx,
+            now
+          )
+      );
+    });
+
+    await db.batch(seedStmts);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   async function loginAs(email: string, password: string): Promise<string> {
@@ -220,128 +272,369 @@ describe('OPAE Worker API integration', () => {
     return extractCookie(res);
   }
 
-  it('blocks unauthenticated access to internal corpus and admin endpoints', async () => {
-    const r1 = await app.request('https://example.workers.dev/api/internal/crosswalk', {}, env);
-    const r2 = await app.request('https://example.workers.dev/api/internal/sources?kind=experts', {}, env);
-    const r3 = await app.request('https://example.workers.dev/api/admin/queue', {}, env);
-    expect(r1.status).toBe(401);
-    expect(r2.status).toBe(401);
-    expect(r3.status).toBe(401);
+  it('enforces server-side preview gating when unauthenticated and blocks protected endpoints', async () => {
+    // Unauthenticated API blocks
+    expect(
+      (await app.request('https://example.workers.dev/api/internal/crosswalk', {}, env)).status
+    ).toBe(401);
+    expect(
+      (await app.request('https://example.workers.dev/api/admin/queue', {}, env)).status
+    ).toBe(401);
+    expect(
+      (await app.request('https://example.workers.dev/api/notifications', {}, env)).status
+    ).toBe(401);
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/public/releases/v1/snapshot',
+          {},
+          env
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/public/proposals',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://example.workers.dev',
+            },
+            body: JSON.stringify({ proposal_type: 'revise' }),
+          },
+          env
+        )
+      ).status
+    ).toBe(401);
+
+    // Unauthenticated bootstrap returns ONLY 5 preview entries without detail fields
+    const bootRes = await app.request('https://example.workers.dev/api/public/bootstrap', {}, env);
+    expect(bootRes.status).toBe(200);
+    const bootText = await bootRes.text();
+    expect(bootText).not.toContain('内部中文批注');
+    expect(bootText).not.toContain('Target Alpha');
+    expect(bootText).not.toContain('Baseline justification detail');
+    expect(bootText).not.toContain('C.L1a');
+    expect(bootText).not.toContain('C.I1a');
+
+    const boot = JSON.parse(bootText) as PublicBootstrapResponse;
+    expect(boot.access_level).toBe('preview');
+    expect(boot.preview_limit).toBe(5);
+    expect(boot.bundle.open_problems.length).toBe(5);
+    expect(boot.counts?.open_problems).toBe(7);
+    expect(boot.bundle.open_problems[0].scores).toEqual([]);
+    expect(boot.bundle.specific_challenges.length).toBe(0);
+    expect(boot.counts?.specific_challenges).toBe(1);
   });
 
-  it('never leaks internal_extra_json or pending submissions into /api/public/bootstrap', async () => {
-    // Submit a pending proposal and pending review
-    const pRes = await app.request(
-      'https://example.workers.dev/api/public/proposals',
+  it('supports email self-registration, unlocks full Open Problems, and blocks regular users from admin/internal APIs', async () => {
+    const regRes = await app.request(
+      'https://example.workers.dev/api/auth/register',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://example.workers.dev',
+        },
         body: JSON.stringify({
+          email: 'newcomer@university.edu',
+          display_name: 'Alice Researcher',
+          password: 'SafePassword99',
           turnstile_token: 'dev-turnstile-bypass',
-          proposal_type: 'revise',
-          target_problem_ids: ['C.F1a'],
-          category: 'F',
-          proposed_title: 'Revised Title via Community',
-          proposed_description: 'Clarifies capabilities framing for evaluation.',
-          what_changed: 'Refines title',
-          why_changed: 'Improves conceptual clarity across all evaluation regimes.',
-          is_original_synthesis: true,
-          coi_statement: 'None declared',
-          proposer_name: 'Dr. External',
         }),
       },
       env
     );
-    expect(pRes.status).toBe(201);
+    expect(regRes.status).toBe(201);
+    const userCookie = extractCookie(regRes);
+    expect(userCookie).toContain('opae_session=');
+
+    // Duplicate email rejected with 409
+    const dupRes = await app.request(
+      'https://example.workers.dev/api/auth/register',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          email: 'newcomer@university.edu',
+          display_name: 'Duplicate',
+          password: 'SafePassword99',
+          turnstile_token: 'dev-turnstile-bypass',
+        }),
+      },
+      env
+    );
+    expect(dupRes.status).toBe(409);
+
+    // Authenticated regular user gets full access to all 7 Open Problems & details
+    const bootRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(bootRes.status).toBe(200);
+    const bootText = await bootRes.text();
+    expect(bootText).not.toContain('内部中文批注');
+    const boot = JSON.parse(bootText) as PublicBootstrapResponse;
+    expect(boot.access_level).toBe('full');
+    expect(boot.bundle.open_problems.length).toBe(7);
+    expect(boot.bundle.open_problems[0].scores).toEqual([4, 3, 3, 2, 2]);
+    expect(boot.bundle.specific_challenges.length).toBe(1);
+
+    // Regular user is strictly forbidden (403) from ALL /api/admin/* and /api/internal/* routes
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/admin/queue',
+          { headers: { Cookie: userCookie } },
+          env
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/admin/users',
+          { headers: { Cookie: userCookie } },
+          env
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/admin/users/export?format=csv',
+          { headers: { Cookie: userCookie } },
+          env
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/internal/crosswalk',
+          { headers: { Cookie: userCookie } },
+          env
+        )
+      ).status
+    ).toBe(403);
+  });
+
+  it('supports GitHub OAuth sign-in, auto-links regular users by email, and blocks admin GitHub login', async () => {
+    // Step 1: Start OAuth flow
+    const startRes = await app.request('https://example.workers.dev/api/auth/github', {}, env);
+    expect(startRes.status).toBe(302);
+    const location = startRes.headers.get('location') || '';
+    expect(location).toContain('https://github.com/login/oauth/authorize');
+    const stateCookie = extractCookie(startRes, 'opae_gh_state');
+    const stateParam = new URL(location).searchParams.get('state')!;
+    expect(stateCookie).toContain(stateParam);
+
+    // Mock GitHub API responses for a brand new GitHub user
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('github.com/login/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'gho_mock_token' }), { status: 200 });
+      }
+      if (url.includes('api.github.com/user/emails')) {
+        return new Response(
+          JSON.stringify([{ email: 'octo@github.dev', primary: true, verified: true }]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.github.com/user')) {
+        return new Response(
+          JSON.stringify({
+            id: 424242,
+            login: 'octocat',
+            name: 'Octo Cat',
+            avatar_url: 'https://avatars.githubusercontent.com/u/424242',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const cbRes = await app.request(
+      `https://example.workers.dev/api/auth/github/callback?code=mock_code&state=${encodeURIComponent(stateParam)}`,
+      { headers: { Cookie: stateCookie } },
+      env
+    );
+    expect(cbRes.status).toBe(302);
+    expect(cbRes.headers.get('location')).toBe('/?auth=github_ok');
+    const ghSessionCookie = extractCookie(cbRes);
+    expect(ghSessionCookie).toContain('opae_session=');
+
+    const meRes = await app.request(
+      'https://example.workers.dev/api/auth/me',
+      { headers: { Cookie: ghSessionCookie } },
+      env
+    );
+    const me = (await meRes.json()) as AuthMeResponse;
+    expect(me.authenticated).toBe(true);
+    expect(me.user?.role).toBe('user');
+    expect(me.user?.auth_provider).toBe('github');
+    expect(me.user?.github_login).toBe('octocat');
+
+    // Now test GitHub login matching an ADMIN email -> must be blocked!
+    const startRes2 = await app.request('https://example.workers.dev/api/auth/github', {}, env);
+    const stateCookie2 = extractCookie(startRes2, 'opae_gh_state');
+    const stateParam2 = new URL(startRes2.headers.get('location')!).searchParams.get('state')!;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('github.com/login/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'gho_admin_token' }), { status: 200 });
+      }
+      if (url.includes('api.github.com/user/emails')) {
+        return new Response(
+          JSON.stringify([{ email: 'admin@test.org', primary: true, verified: true }]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.github.com/user')) {
+        return new Response(
+          JSON.stringify({ id: 999999, login: 'admin-gh', name: 'Admin GH' }),
+          { status: 200 }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const adminGhRes = await app.request(
+      `https://example.workers.dev/api/auth/github/callback?code=mock_code&state=${encodeURIComponent(stateParam2)}`,
+      { headers: { Cookie: stateCookie2 } },
+      env
+    );
+    expect(adminGhRes.status).toBe(302);
+    expect(adminGhRes.headers.get('location')).toBe('/?auth_error=admin_password_only');
+    expect(extractCookie(adminGhRes)).toBe('');
+  });
+
+  it('delivers in-app inbox notifications on revision request, rejection, and approval, and supports one-click user export', async () => {
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+
+    // Verify legacy moderator migrated to admin can also log in as admin
+    const legacyAdminCookie = await loginAs('mod@test.org', 'ModPass12345!');
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/admin/queue',
+          { headers: { Cookie: legacyAdminCookie } },
+          env
+        )
+      ).status
+    ).toBe(200);
+
+    // User submits two proposals and one peer review
+    const submitProp = async (title: string) => {
+      const res = await app.request(
+        'https://example.workers.dev/api/public/proposals',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: userCookie,
+            Origin: 'https://example.workers.dev',
+          },
+          body: JSON.stringify({
+            turnstile_token: 'dev-turnstile-bypass',
+            proposal_type: 'revise',
+            target_problem_ids: ['C.F1a'],
+            category: 'F',
+            proposed_title: title,
+            proposed_description: 'Clarifies capabilities evaluation methodology.',
+            what_changed: 'Refines phrasing',
+            why_changed: 'Addresses scope ambiguity identified during community review.',
+            is_original_synthesis: true,
+            coi_statement: 'None declared',
+            proposer_name: 'Dr. Community',
+          }),
+        },
+        env
+      );
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { id: string }).id;
+    };
+
+    const prop1 = await submitProp('Draft Requiring Revision');
+    const prop2 = await submitProp('Draft To Be Rejected');
 
     const revRes = await app.request(
       'https://example.workers.dev/api/public/reviews',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: userCookie,
+          Origin: 'https://example.workers.dev',
+        },
         body: JSON.stringify({
           turnstile_token: 'dev-turnstile-bypass',
           target_id: 'C.F1a',
-          reviewer_name: 'Reviewer X',
-          stance: 'support',
-          summary: 'Strong problem framing with clear empirical boundaries.',
+          reviewer_name: 'Dr. Community',
+          stance: 'revise',
+          summary: 'Recommend tightening operational definition of capabilities.',
         }),
       },
       env
     );
     expect(revRes.status).toBe(201);
+    const { id: revId } = (await revRes.json()) as { id: string };
 
-    // Fetch public bootstrap: must NOT include pending items or internal CJK notes
-    const bootRes = await app.request('https://example.workers.dev/api/public/bootstrap', {}, env);
-    expect(bootRes.status).toBe(200);
-    const rawText = await bootRes.text();
-    expect(rawText).not.toContain('内部中文批注');
-    expect(rawText).not.toContain('expert_ids');
-    expect(rawText).not.toContain('Revised Title via Community');
-    expect(rawText).not.toContain('Reviewer X');
-  });
-
-  it('allows moderator to approve reviews & one-click publish proposals live, while blocking admin-only routes', async () => {
-    // Community submits a revise proposal and a peer review
-    const pRes = await app.request(
-      'https://example.workers.dev/api/public/proposals',
+    // Admin requests revision on prop1
+    const revReqRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${prop1}/decide`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+          Origin: 'https://example.workers.dev',
+        },
         body: JSON.stringify({
-          turnstile_token: 'dev-turnstile-bypass',
-          proposal_type: 'revise',
-          target_problem_ids: ['C.F1a'],
-          category: 'F',
-          proposed_title: 'Published Community Revision',
-          proposed_description: 'Updated description preserving capabilities terminology.',
-          what_changed: 'Updated title & description',
-          why_changed: 'Addresses scope ambiguity identified in peer discussion.',
-          is_original_synthesis: true,
-          coi_statement: 'None declared',
-          proposer_name: 'Dr. Jane',
+          status: 'needs_revision',
+          rationale: 'Please add a concrete benchmark example and keep locked terminology.',
         }),
       },
       env
     );
-    const { id: propId } = (await pRes.json()) as { id: string };
+    expect(revReqRes.status).toBe(200);
 
-    const rRes = await app.request(
-      'https://example.workers.dev/api/public/reviews',
+    // Admin rejects prop2
+    const rejRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${prop2}/decide`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+          Origin: 'https://example.workers.dev',
+        },
         body: JSON.stringify({
-          turnstile_token: 'dev-turnstile-bypass',
-          target_id: 'C.F1a',
-          reviewer_name: 'Prof. Smith',
-          stance: 'revise',
-          summary: 'Recommend tightening operational definition.',
+          status: 'rejected',
+          rationale: 'Duplicates an existing open problem in section 2.',
         }),
       },
       env
     );
-    const { id: revId } = (await rRes.json()) as { id: string };
+    expect(rejRes.status).toBe(200);
 
-    const modCookie = await loginAs('mod@test.org', 'ModPass12345!');
-
-    // Moderator can read internal unredacted experts
-    const expRes = await app.request(
-      'https://example.workers.dev/api/internal/sources?kind=experts',
-      { headers: { Cookie: modCookie } },
-      env
-    );
-    expect(expRes.status).toBe(200);
-    expect(await expRes.text()).toContain('这是内部中文专家反馈');
-
-    // Moderator approves peer review
+    // Admin approves peer review
     const modRev = await app.request(
       `https://example.workers.dev/api/admin/reviews/${revId}/moderate`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: modCookie,
+          Cookie: adminCookie,
           Origin: 'https://example.workers.dev',
         },
         body: JSON.stringify({ status: 'approved', notes: 'Constructive feedback' }),
@@ -350,48 +643,79 @@ describe('OPAE Worker API integration', () => {
     );
     expect(modRev.status).toBe(200);
 
-    // Moderator one-click publishes proposal
-    const pubProp = await app.request(
-      `https://example.workers.dev/api/admin/proposals/${propId}/publish`,
+    // User checks inbox -> receives all 3 unread notifications!
+    const inboxRes = await app.request(
+      'https://example.workers.dev/api/notifications',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(inboxRes.status).toBe(200);
+    const inbox = (await inboxRes.json()) as NotificationsResponse;
+    expect(inbox.unread_count).toBe(3);
+    expect(inbox.notifications.some((n) => n.kind === 'proposal_needs_revision' && n.proposal_id === prop1)).toBe(true);
+    expect(inbox.notifications.some((n) => n.kind === 'proposal_rejected' && n.proposal_id === prop2)).toBe(true);
+    expect(inbox.notifications.some((n) => n.kind === 'review_approved' && n.review_id === revId)).toBe(true);
+
+    // User can retrieve own proposal draft for editing & resubmitting
+    const myPropRes = await app.request(
+      `https://example.workers.dev/api/auth/my-proposals/${prop1}`,
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(myPropRes.status).toBe(200);
+
+    // Mark all read
+    const readAllRes = await app.request(
+      'https://example.workers.dev/api/notifications/read-all',
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Cookie: modCookie,
-          Origin: 'https://example.workers.dev',
-        },
-        body: JSON.stringify({
-          rationale: 'Consensus reached among co-authors to adopt clearer phrasing.',
-          scores: [4, 4, 3, 3, 3],
-        }),
+        headers: { Cookie: userCookie, Origin: 'https://example.workers.dev' },
       },
       env
     );
-    expect(pubProp.status).toBe(200);
+    expect(readAllRes.status).toBe(200);
+    const meAfter = (await (
+      await app.request('https://example.workers.dev/api/auth/me', { headers: { Cookie: userCookie } }, env)
+    ).json()) as AuthMeResponse;
+    expect(meAfter.unread_notifications).toBe(0);
 
-    // Public bootstrap IMMEDIATELY reflects the published Open Problem, Decision, and Review
-    const bootRes = await app.request('https://example.workers.dev/api/public/bootstrap', {}, env);
-    const boot = (await bootRes.json()) as PublicBootstrapResponse;
-    expect(boot.bundle.open_problems[0].title).toBe('Published Community Revision');
-    expect(boot.bundle.open_problems[0].scores).toEqual([4, 4, 3, 3, 3]);
-    expect(boot.bundle.open_problems[0].governance.status).toBe('moderator_approved');
-    expect(boot.bundle.participation.reviews.length).toBe(1);
-    expect(boot.bundle.participation.decisions.length).toBe(1);
-    expect(boot.bundle.participation.decisions[0].moderator_name).toBe('Co-Author Mod');
-
-    // Moderator is forbidden from admin-only endpoints (users, rollback, hard delete)
-    const usersDenied = await app.request(
-      'https://example.workers.dev/api/admin/users',
-      { headers: { Cookie: modCookie } },
+    // Admin exports user data as CSV (UTF-8 BOM) and JSON, never exposing password hashes
+    const csvRes = await app.request(
+      'https://example.workers.dev/api/admin/users/export?format=csv',
+      { headers: { Cookie: adminCookie } },
       env
     );
-    expect(usersDenied.status).toBe(403);
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.headers.get('content-type')).toContain('text/csv');
+    const csvBytes = new Uint8Array(await csvRes.arrayBuffer());
+    // UTF-8 BOM bytes: EF BB BF
+    expect(Array.from(csvBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    const csvText = new TextDecoder('utf-8').decode(csvBytes);
+    expect(csvText).toContain('user@test.org');
+    expect(csvText).toContain('admin@test.org');
+    expect(csvText).toContain('2,1'); // 2 proposals, 1 review for user@test.org
+    expect(csvText).not.toContain('password_hash');
+
+    const jsonRes = await app.request(
+      'https://example.workers.dev/api/admin/users/export?format=json',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(jsonRes.status).toBe(200);
+    const jsonPayload = (await jsonRes.json()) as {
+      total_users: number;
+      users: Array<{ email: string; proposal_count: number; review_count: number }>;
+    };
+    expect(jsonPayload.total_users).toBe(3);
+    const regularUserRow = jsonPayload.users.find((u) => u.email === 'user@test.org');
+    expect(regularUserRow?.proposal_count).toBe(2);
+    expect(regularUserRow?.review_count).toBe(1);
   });
 
-  it('supports release snapshot freezing and admin-only rollback', async () => {
+  it('supports release snapshot freezing, authenticated download, and admin rollback', async () => {
     const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
 
-    // Freeze baseline release v1.0
     const freezeRes = await app.request(
       'https://example.workers.dev/api/admin/releases',
       {
@@ -410,6 +734,14 @@ describe('OPAE Worker API integration', () => {
       env
     );
     expect(freezeRes.status).toBe(201);
+
+    // Authenticated regular user can download snapshot
+    const snapRes = await app.request(
+      'https://example.workers.dev/api/public/releases/consensus-v1.0/snapshot',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(snapRes.status).toBe(200);
 
     // Edit C.F1a directly
     const editRes = await app.request(
@@ -446,7 +778,11 @@ describe('OPAE Worker API integration', () => {
     );
     expect(rbRes.status).toBe(200);
 
-    const bootRes = await app.request('https://example.workers.dev/api/public/bootstrap', {}, env);
+    const bootRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      { headers: { Cookie: userCookie } },
+      env
+    );
     const boot = (await bootRes.json()) as PublicBootstrapResponse;
     expect(boot.bundle.open_problems[0].title).toBe('Original Title');
   });

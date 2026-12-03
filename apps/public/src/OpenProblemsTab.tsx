@@ -8,6 +8,7 @@ import {
   CopyButton,
   EditIcon,
   GOVERNANCE_LABELS,
+  LockIcon,
   MessageSquareIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -39,6 +40,9 @@ export const OpenProblemsTab: React.FC<{
   onPropose: (prefill: ProposalPrefill) => void;
   onOpenReview: (problemId: string) => void;
   onNotify: (msg: string) => void;
+  isPreviewLocked?: boolean;
+  totalProblemsCount?: number;
+  onRequireAuth?: (reason?: string) => void;
 }> = ({
   bundle,
   selectedId,
@@ -50,6 +54,9 @@ export const OpenProblemsTab: React.FC<{
   onPropose,
   onOpenReview,
   onNotify,
+  isPreviewLocked = false,
+  totalProblemsCount,
+  onRequireAuth,
 }) => {
   const { t, catLabel, govLabel, authorLabel } = useLocale();
   const [cat, setCat] = useState<'ALL' | CategoryCode>('ALL');
@@ -121,11 +128,11 @@ export const OpenProblemsTab: React.FC<{
 
   const selected: OpenProblem | undefined = useMemo(
     () =>
-      selectedId
+      !isPreviewLocked && selectedId
         ? filtered.find((p) => p.id === selectedId) ??
           bundle.open_problems.find((p) => p.id === selectedId)
         : undefined,
-    [selectedId, filtered, bundle.open_problems]
+    [isPreviewLocked, selectedId, filtered, bundle.open_problems]
   );
 
   const [renderedProblem, setRenderedProblem] = useState<OpenProblem | null>(selected ?? null);
@@ -393,10 +400,19 @@ export const OpenProblemsTab: React.FC<{
 
         <div className="ed-between ed-small ed-faint">
           <span>
-            {t('problems.showing', 'Showing {shown} of {total} Open Problems', {
-              shown: filtered.length,
-              total: bundle.open_problems.length,
-            })}
+            {isPreviewLocked
+              ? t(
+                  'gating.previewShowing',
+                  'Preview mode: showing {shown} of {total} Open Problems (sign in for full access)',
+                  {
+                    shown: filtered.length,
+                    total: totalProblemsCount ?? bundle.open_problems.length,
+                  }
+                )
+              : t('problems.showing', 'Showing {shown} of {total} Open Problems', {
+                  shown: filtered.length,
+                  total: bundle.open_problems.length,
+                })}
           </span>
           <span>{t('problems.tier2Hint', 'Tier 2 · Aligned with manuscript')}</span>
         </div>
@@ -411,8 +427,17 @@ export const OpenProblemsTab: React.FC<{
               <button
                 key={p.id}
                 type="button"
-                className={`ed-card ${selected?.id === p.id ? 'is-selected' : ''}`}
+                className={`ed-card ${selected?.id === p.id ? 'is-selected' : ''} ${isPreviewLocked ? 'is-locked' : ''}`}
                 onClick={() => {
+                  if (isPreviewLocked) {
+                    onRequireAuth?.(
+                      t(
+                        'auth.promptProblemDetail',
+                        'Please sign in to inspect full Open Problem details and access the complete agenda.'
+                      )
+                    );
+                    return;
+                  }
                   onSelectProblem(p.id);
                 }}
               >
@@ -429,7 +454,13 @@ export const OpenProblemsTab: React.FC<{
                     <span className="ed-faint">{catLabel(p.category, bundle.categories[p.category])}</span>
                   </div>
                   <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
-                    {p.terminology_alerts.length > 0 && (
+                    {isPreviewLocked && (
+                      <span className="ed-tag is-accent">
+                        <LockIcon size={11} />
+                        <span>{t('gating.clickToSignIn', 'Sign in for details')}</span>
+                      </span>
+                    )}
+                    {!isPreviewLocked && p.terminology_alerts.length > 0 && (
                       <span className="ed-tag is-accent">
                         <AlertCircleIcon size={12} />
                         <span>
@@ -444,12 +475,12 @@ export const OpenProblemsTab: React.FC<{
                         {t('problems.humanTag', 'Human retained')}
                       </span>
                     )}
-                    {needsWhy && (
+                    {!isPreviewLocked && needsWhy && (
                       <span className="ed-tag">
                         {t('problems.needsRationaleTag', 'Needs rationale')}
                       </span>
                     )}
-                    {cCount > 0 && (
+                    {!isPreviewLocked && cCount > 0 && (
                       <span className="ed-tag ed-mono">
                         {t('problems.chTag', '{count} ch.', { count: cCount })}
                       </span>
@@ -461,6 +492,42 @@ export const OpenProblemsTab: React.FC<{
               </button>
             );
           })}
+          {isPreviewLocked && (
+            <div className="ed-lock-banner">
+              <div className="ed-inline" style={{ gap: '8px', color: 'var(--ed-accent)' }}>
+                <LockIcon size={16} />
+                <strong>
+                  {t(
+                    'gating.unlockTitle',
+                    'Sign in to unlock all {total} Open Problems & full details',
+                    { total: totalProblemsCount ?? bundle.open_problems.length }
+                  )}
+                </strong>
+              </div>
+              <p className="ed-small ed-muted" style={{ maxWidth: '520px' }}>
+                {t(
+                  'gating.unlockBody',
+                  'Guest mode shows only the first {shown} preview entries. Register with email or sign in with GitHub to inspect full problem details, challenges, literature sources, and submit proposals.',
+                  { shown: bundle.open_problems.length }
+                )}
+              </p>
+              <button
+                type="button"
+                className="ed-btn is-primary"
+                onClick={() =>
+                  onRequireAuth?.(
+                    t(
+                      'auth.promptProblemDetail',
+                      'Please sign in to inspect full Open Problem details and access the complete agenda.'
+                    )
+                  )
+                }
+              >
+                <LockIcon size={14} />
+                <span>{t('gating.unlockCta', 'Sign In / Register')}</span>
+              </button>
+            </div>
+          )}
           {filtered.length === 0 && (
             <div className="ed-empty ed-stack" style={{ gap: '10px', justifyItems: 'start' }}>
               <span>{t('problems.empty', 'No Open Problems match your current filter criteria.')}</span>

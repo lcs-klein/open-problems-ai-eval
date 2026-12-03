@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type {
+  AuthUser,
   CollectiveDecision,
   PeerReview,
   ProposalDraft,
@@ -11,12 +12,21 @@ import { TurnstileWidget } from '../components/TurnstileWidget';
 
 export const OnlineGovernanceTab: React.FC<{
   bundle: PublicBundle;
+  currentUser: AuthUser | null;
   initialTargetId: string;
   onNewProposal: () => void;
   onOpenProblem: (problemId: string) => void;
   onGoAdmin: () => void;
   onNotify: (msg: string) => void;
-}> = ({ bundle, initialTargetId, onNewProposal, onOpenProblem, onGoAdmin, onNotify }) => {
+}> = ({
+  bundle,
+  currentUser,
+  initialTargetId,
+  onNewProposal,
+  onOpenProblem,
+  onGoAdmin,
+  onNotify,
+}) => {
   const { t } = useLocale();
   const proposals: ProposalDraft[] = bundle.participation.proposals ?? [];
   const reviews: PeerReview[] = bundle.participation.reviews ?? [];
@@ -24,7 +34,7 @@ export const OnlineGovernanceTab: React.FC<{
 
   const [reviewForm, setReviewForm] = useState({
     target_id: initialTargetId || bundle.open_problems[0]?.id || '',
-    reviewer_name: '',
+    reviewer_name: currentUser?.display_name || '',
     stance: 'revise' as PeerReview['stance'],
     summary: '',
   });
@@ -387,9 +397,11 @@ export const OnlineGovernanceTab: React.FC<{
               </p>
             </div>
           </div>
-          <button type="button" className="ed-btn is-sm" onClick={onGoAdmin}>
-            {t('governance.s3.editorialLogin', 'Editorial Login →')}
-          </button>
+          {currentUser?.role === 'admin' && (
+            <button type="button" className="ed-btn is-sm" onClick={onGoAdmin}>
+              {t('governance.s3.editorialLogin', 'Editorial Login →')}
+            </button>
+          )}
         </div>
 
         {decisions.length > 0 ? (

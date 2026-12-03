@@ -4,6 +4,7 @@ import { originGuard } from './middleware/originGuard';
 import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { internalRoutes } from './routes/internal';
+import { notificationsRoutes } from './routes/notifications';
 import { publicRoutes } from './routes/public';
 
 const CSP_HEADER = [
@@ -12,7 +13,7 @@ const CSP_HEADER = [
   "frame-src https://challenges.cloudflare.com",
   "connect-src 'self' https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https://avatars.githubusercontent.com",
   "font-src 'self' data:",
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -31,7 +32,9 @@ export function createApp(): Hono<AppEnv> {
   });
 
   // CSRF / Origin protection for state-changing API routes
+  app.use('/api/public/*', originGuard);
   app.use('/api/auth/*', originGuard);
+  app.use('/api/notifications/*', originGuard);
   app.use('/api/admin/*', originGuard);
   app.use('/api/internal/*', originGuard);
 
@@ -41,6 +44,7 @@ export function createApp(): Hono<AppEnv> {
 
   app.route('/api/public', publicRoutes);
   app.route('/api/auth', authRoutes);
+  app.route('/api/notifications', notificationsRoutes);
   app.route('/api/admin', adminRoutes);
   app.route('/api/internal', internalRoutes);
 

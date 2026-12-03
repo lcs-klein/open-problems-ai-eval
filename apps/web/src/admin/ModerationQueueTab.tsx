@@ -27,7 +27,7 @@ export const ModerationQueueTab: React.FC<{
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }> = ({ user, queue, categories, terminologyRules, openProblems, onRefresh, onNotify }) => {
-  const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'all'>('pending');
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'needs_revision' | 'approved' | 'all'>('pending');
   const [activePublish, setActivePublish] = useState<StoredProposal | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -46,10 +46,10 @@ export const ModerationQueueTab: React.FC<{
   const [pubError, setPubError] = useState<string | null>(null);
   const [pubNeedsCjkConfirm, setPubNeedsCjkConfirm] = useState(false);
 
-  // Reject/defer inline state
+  // Reject / request revision / defer inline state
   const [decidingProposal, setDecidingProposal] = useState<{
     proposal: StoredProposal;
-    status: 'deferred' | 'rejected' | 'spam';
+    status: 'needs_revision' | 'deferred' | 'rejected' | 'spam';
   } | null>(null);
   const [decideReason, setDecideReason] = useState('');
   const [decidePublic, setDecidePublic] = useState(false);
@@ -145,9 +145,15 @@ export const ModerationQueueTab: React.FC<{
   };
 
   const handleModerateReview = async (id: string, status: 'approved' | 'rejected' | 'spam') => {
+    let notes: string | undefined;
+    if (status === 'rejected') {
+      const input = window.prompt('Optional rejection reason / feedback (sent to reviewer inbox):');
+      if (input === null) return;
+      notes = input.trim() || undefined;
+    }
     setBusyId(id);
     try {
-      await adminApi.moderateReview(id, status);
+      await adminApi.moderateReview(id, status, notes);
       await onRefresh();
       onNotify(
         status === 'approved'
@@ -182,8 +188,15 @@ export const ModerationQueueTab: React.FC<{
     statusFilter === 'all' ? true : p.moderation_status === statusFilter
   );
   const filteredReviews = queue.reviews.filter((r) =>
-    statusFilter === 'all' ? true : r.moderation_status === statusFilter
+    statusFilter === 'all'
+      ? true
+      : statusFilter === 'needs_revision'
+        ? false
+        : r.moderation_status === statusFilter
   );
+  const needsRevisionCount = queue.proposals.filter(
+    (p) => p.moderation_status === 'needs_revision'
+  ).length;
 
   return (
     <div className="ed-stack">
@@ -196,6 +209,14 @@ export const ModerationQueueTab: React.FC<{
             onClick={() => setStatusFilter('pending')}
           >
             Pending Review ({queue.counts.pending_proposals + queue.counts.pending_reviews})
+          </button>
+          <button
+            type="button"
+            className="ed-chip"
+            aria-pressed={statusFilter === 'needs_revision'}
+            onClick={() => setStatusFilter('needs_revision')}
+          >
+            Needs Revision ({needsRevisionCount})
           </button>
           <button
             type="button"
@@ -238,7 +259,8 @@ export const ModerationQueueTab: React.FC<{
                       className={`ed-tag ${
                         p.moderation_status === 'approved'
                           ? 'is-add'
-                          : p.moderation_status === 'pending'
+                          : p.moderation_status === 'pending' ||
+                              p.moderation_status === 'needs_revision'
                             ? 'is-accent'
                             : 'is-del'
                       }`}
@@ -269,8 +291,20 @@ export const ModerationQueueTab: React.FC<{
                         <span>Review &amp; Publish Live</span>
                       </button>
                     )}
-                    {p.moderation_status === 'pending' && (
+                    {(p.moderation_status === 'pending' || p.moderation_status === 'deferred') && (
                       <>
+                        <button
+                          type="button"
+                          className="ed-btn is-sm"
+                          disabled={busyId === p.id}
+                          onClick={() => {
+                            setDecidingProposal({ proposal: p, status: 'needs_revision' });
+                            setDecideReason('');
+                            setDecidePublic(false);
+                          }}
+                        >
+                          Request Revision
+                        </button>
                         <button
                           type="button"
                           className="ed-btn is-sm"
@@ -278,6 +312,7 @@ export const ModerationQueueTab: React.FC<{
                           onClick={() => {
                             setDecidingProposal({ proposal: p, status: 'deferred' });
                             setDecideReason('');
+                            setDecidePublic(false);
                           }}
                         >
                           Defer
@@ -289,6 +324,7 @@ export const ModerationQueueTab: React.FC<{
                           onClick={() => {
                             setDecidingProposal({ proposal: p, status: 'rejected' });
                             setDecideReason('');
+                            setDecidePublic(false);
                           }}
                         >
                           Reject
@@ -660,7 +696,9 @@ export const ModerationQueueTab: React.FC<{
           <aside className="ed-drawer" role="dialog" aria-modal="true" style={{ maxWidth: '480px' }}>
             <div className="ed-drawer-head">
               <h2 className="ed-panel-title">
-                Mark {decidingProposal.proposal.id} as {decidingProposal.status}
+                {decidingProposal.status === 'needs_revision'
+                  ? `Request Revision on ${decidingProposal.proposal.id}`
+                  : `Mark ${decidingProposal.proposal.id} as ${decidingProposal.status}`}
               </h2>
               <button
                 type="button"
@@ -671,30 +709,48 @@ export const ModerationQueueTab: React.FC<{
               </button>
             </div>
             <form className="ed-drawer-body" onSubmit={handleConfirmDecide}>
+              <div className="ed-notice">
+                <span>
+                  This feedback will be delivered directly to the submitter&apos;s in-app inbox
+                  (mail icon).
+                </span>
+              </div>
               <label className="ed-field">
-                Decision Rationale (≥ 5 chars)
+                {decidingProposal.status === 'needs_revision'
+                  ? 'Revision Feedback / Requested Changes (≥ 5 chars)'
+                  : 'Decision Rationale / Reason (≥ 5 chars)'}
                 <textarea
                   className="ed-textarea"
                   value={decideReason}
                   onChange={(e) => setDecideReason(e.target.value)}
+                  placeholder={
+                    decidingProposal.status === 'needs_revision'
+                      ? 'Describe concrete revisions needed before this proposal can be approved...'
+                      : 'Explain the reason for this decision...'
+                  }
                   required
                 />
               </label>
-              <label className="ed-check-row">
-                <input
-                  type="checkbox"
-                  checked={decidePublic}
-                  onChange={(e) => setDecidePublic(e.target.checked)}
-                />
-                <span>Also record this decision on the public Governance ledger</span>
-              </label>
+              {(decidingProposal.status === 'rejected' ||
+                decidingProposal.status === 'deferred') && (
+                <label className="ed-check-row">
+                  <input
+                    type="checkbox"
+                    checked={decidePublic}
+                    onChange={(e) => setDecidePublic(e.target.checked)}
+                  />
+                  <span>Also record this decision on the public Governance ledger</span>
+                </label>
+              )}
               <div className="ed-actions-row">
                 <button
                   type="submit"
                   className="ed-btn is-primary"
                   disabled={busyId === decidingProposal.proposal.id || decideReason.trim().length < 5}
                 >
-                  Confirm {decidingProposal.status}
+                  {decidingProposal.status === 'needs_revision'
+                    ? 'Send Revision Feedback'
+                    : `Confirm ${decidingProposal.status}`}
                 </button>
               </div>
             </form>
