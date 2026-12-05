@@ -204,8 +204,11 @@ p {
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: space-evenly;
+  flex: 1 1 auto;
+  max-width: 560px;
   margin-inline: auto;
-  gap: clamp(24px, 3vw, 40px);
+  gap: 20px;
   padding-inline: 4px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -218,8 +221,8 @@ p {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 4px;
+  gap: 7px;
+  padding: 6px 8px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -2341,7 +2344,7 @@ button.ed-tag.is-ink:hover {
     gap: 16px;
   }
   .ed-topbar-links {
-    gap: clamp(18px, 2.2vw, 30px);
+    gap: 16px;
   }
   .ed-hero-inner {
     padding: 36px 22px 48px;
@@ -2444,6 +2447,9 @@ button.ed-tag.is-ink:hover {
     padding-top: 10px;
   }
   .ed-topbar-links {
+    flex: 0 1 auto;
+    max-width: none;
+    justify-content: flex-start;
     margin-inline: 0;
     gap: 22px;
     padding-inline: 0;
@@ -2486,12 +2492,15 @@ button.ed-tag.is-ink:hover {
   }
   .ed-topbar-links {
     width: 100%;
-    gap: 16px;
+    flex: 1 1 100%;
+    justify-content: space-evenly;
+    gap: 12px;
     padding-bottom: 2px;
   }
   .ed-topbar-link {
     font-size: 13px;
-    padding: 5px 1px;
+    gap: 5px;
+    padding: 5px 4px;
   }
   .ed-hero-inner {
     padding: 28px 16px 36px;
