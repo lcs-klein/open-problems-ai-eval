@@ -43,6 +43,7 @@ const EMPTY_DRAFT: ProposalDraft = {
   human_verification_steps: '',
   coi_statement: 'None declared',
   proposer_name: '',
+  challenge_milestone: '',
 };
 
 export interface OnlineProposalPrefill extends ProposalPrefill {
@@ -112,10 +113,19 @@ export const OnlineProposalDrawer: React.FC<{
         used_ai_assistance: prefill.used_ai_assistance ?? false,
         ai_disclosure_details: prefill.ai_disclosure_details ?? '',
         human_verification_steps: prefill.human_verification_steps ?? '',
+        challenge_milestone: prefill.challenge_milestone ?? '',
         is_original_synthesis: prefill.is_original_synthesis ?? !prefill.source_url,
       }));
-    } else if (defaultAuthorName) {
-      setDraft((prev) => (prev.proposer_name ? prev : { ...prev, proposer_name: defaultAuthorName }));
+    } else {
+      setDraft({
+        ...EMPTY_DRAFT,
+        proposer_name: defaultAuthorName ?? '',
+      });
+      try {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // ignore storage errors
+      }
     }
   }, [open, prefill, defaultAuthorName]);
 
@@ -196,7 +206,9 @@ export const OnlineProposalDrawer: React.FC<{
       ...draft,
       proposed_title: fallbackTitle,
       coi_statement: draft.coi_statement.trim() || 'None declared',
-      challenge_milestone: undefined,
+      challenge_milestone: isChallengeProposal
+        ? draft.challenge_milestone?.trim() || undefined
+        : undefined,
       challenge_status: undefined,
       challenge_owner: isChallengeProposal ? draft.proposer_name.trim() || undefined : undefined,
     };
@@ -579,7 +591,7 @@ export const OnlineProposalDrawer: React.FC<{
             </>
           )}
 
-          {!isRetire && (
+          {(draft.proposal_type === 'add' || draft.proposal_type === 'challenge') && (
             <label className="ed-field">
               {t('drawer.proposedDesc', 'Description (optional)')}
               <textarea
@@ -594,28 +606,46 @@ export const OnlineProposalDrawer: React.FC<{
             </label>
           )}
 
+          {(draft.proposal_type === 'challenge' || draft.proposal_type === 'challenge_update') && (
+            <label className="ed-field">
+              {t('drawer.firstMilestone', 'First Milestone (optional)')}
+              <textarea
+                className="ed-textarea"
+                style={{ minHeight: '76px' }}
+                value={draft.challenge_milestone ?? ''}
+                onChange={(e) => setDraft({ ...draft, challenge_milestone: e.target.value })}
+                placeholder={t(
+                  'drawer.firstMilestonePlaceholder',
+                  'Describe the first concrete, verifiable deliverable for this challenge...'
+                )}
+              />
+            </label>
+          )}
+
           <TerminologyAlertsPanel
             alerts={validation.terminology_alerts}
             onFixTerms={handleRestoreLockedTerms}
             fixLabel={t('term.autoRestore', 'Auto-restore locked terms')}
           />
 
-          <label className="ed-field">
-            {t('drawer.whyChanged', 'Reason for Change (required, ≥ 15 chars)')}
-            <textarea
-              className="ed-textarea"
-              value={draft.why_changed}
-              onBlur={() => markTouched('why_changed')}
-              onChange={(e) => setDraft({ ...draft, why_changed: e.target.value })}
-              placeholder={t(
-                'drawer.whyPlaceholder',
-                'Briefly explain your suggested edit, claim plan, or what should be clarified...'
+          {draft.proposal_type !== 'add' && draft.proposal_type !== 'challenge' && (
+            <label className="ed-field">
+              {t('drawer.whyChanged', 'Reason for Change (required, ≥ 15 chars)')}
+              <textarea
+                className="ed-textarea"
+                value={draft.why_changed}
+                onBlur={() => markTouched('why_changed')}
+                onChange={(e) => setDraft({ ...draft, why_changed: e.target.value })}
+                placeholder={t(
+                  'drawer.whyPlaceholder',
+                  'Briefly explain your suggested edit, claim plan, or what should be clarified...'
+                )}
+              />
+              {showError('why_changed') && (
+                <span className="ed-field-error">{showError('why_changed')}</span>
               )}
-            />
-            {showError('why_changed') && (
-              <span className="ed-field-error">{showError('why_changed')}</span>
-            )}
-          </label>
+            </label>
+          )}
 
           <label className="ed-field">
             {t('drawer.author', 'Your Name / Team (required)')}

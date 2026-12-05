@@ -30,7 +30,11 @@ export function validateProposal(
   if (draft.proposal_type !== 'retire' && !draft.proposed_title.trim()) {
     addError('proposed_title', 'Proposed title is required.');
   }
-  if (!draft.why_changed.trim() || draft.why_changed.trim().length < 15) {
+  if (
+    draft.proposal_type !== 'add' &&
+    draft.proposal_type !== 'challenge' &&
+    (!draft.why_changed.trim() || draft.why_changed.trim().length < 15)
+  ) {
     addError(
       'why_changed',
       'Normative justification ("Why this change is needed") must be at least 15 characters.'

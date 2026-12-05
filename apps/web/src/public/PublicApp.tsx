@@ -352,6 +352,7 @@ const PublicAppShell: React.FC<{
       human_verification_steps: proposal.human_verification_steps,
       coi_statement: proposal.coi_statement,
       proposer_name: proposal.proposer_name,
+      challenge_milestone: proposal.challenge_milestone,
       contextLabel: `Revising ${proposal.id}`,
       feedbackNote,
     });

@@ -427,6 +427,8 @@
   "drawer.titlePlaceholder": "简洁清晰的标题…",
   "drawer.proposedDesc": "补充描述（选填）",
   "drawer.descPlaceholder": "简要说明研究问题、核心障碍与实际意义…",
+  "drawer.firstMilestone": "首个里程碑（选填）",
+  "drawer.firstMilestonePlaceholder": "描述该挑战首个可交付、可验证的阶段性成果…",
   "drawer.status": "进展状态",
   "drawer.statusKeep": "保持当前状态",
   "drawer.whatChanged": "变更摘要（选填）",

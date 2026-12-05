@@ -88,6 +88,7 @@ export const ChallengesTab: React.FC<{
       target_problem_ids: [c.id],
       category: parentCat,
       proposed_title: c.title,
+      challenge_milestone: c.first_milestone ?? '',
       what_changed: `Proposes owner or wording update for challenge ${c.id}.`,
       contextLabel: `Claim / Update · ${c.id}`,
     });
@@ -279,6 +280,15 @@ export const ChallengesTab: React.FC<{
             <h3 style={{ fontSize: '15.5px', fontWeight: 600, lineHeight: 1.45 }}>
               {c.title}
             </h3>
+
+            {c.first_milestone && (
+              <div className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
+                <strong style={{ color: 'var(--ed-ink)' }}>
+                  {t('challenges.firstMilestone', 'First Milestone')}:
+                </strong>{' '}
+                {c.first_milestone}
+              </div>
+            )}
 
             {c.evidence && c.evidence.length > 0 && (
               <div className="ed-lineage-box" style={{ gap: '6px' }}>

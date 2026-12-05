@@ -38,6 +38,7 @@ export const ModerationQueueTab: React.FC<{
   const [pubNewId, setPubNewId] = useState('');
   const [pubScores, setPubScores] = useState<number[]>([3, 3, 3, 3, 3]);
   const [pubChallengeOwner, setPubChallengeOwner] = useState('');
+  const [pubChallengeMilestone, setPubChallengeMilestone] = useState('');
   const [pubRationale, setPubRationale] = useState('');
   const [pubDissent, setPubDissent] = useState('');
   const [pubAllowCjk, setPubAllowCjk] = useState(false);
@@ -67,6 +68,7 @@ export const ModerationQueueTab: React.FC<{
     );
     setPubScores(existingTarget?.scores ? [...existingTarget.scores] : [3, 3, 3, 3, 3]);
     setPubChallengeOwner(p.challenge_owner || '');
+    setPubChallengeMilestone(p.challenge_milestone || '');
     setPubRationale(p.why_changed || '');
     setPubDissent('');
     setPubAllowCjk(false);
@@ -92,6 +94,7 @@ export const ModerationQueueTab: React.FC<{
         new_id: pubNewId.trim() || undefined,
         scores: pubScores,
         challenge_owner: pubChallengeOwner || undefined,
+        challenge_milestone: pubChallengeMilestone || undefined,
         rationale: pubRationale,
         minority_dissent: pubDissent.trim() || undefined,
         allow_cjk: pubAllowCjk,
@@ -589,15 +592,26 @@ export const ModerationQueueTab: React.FC<{
               )}
 
               {['challenge', 'challenge_update'].includes(activePublish.proposal_type) && (
-                <label className="ed-field">
-                  Owner / Team
-                  <input
-                    type="text"
-                    className="ed-input"
-                    value={pubChallengeOwner}
-                    onChange={(e) => setPubChallengeOwner(e.target.value)}
-                  />
-                </label>
+                <>
+                  <label className="ed-field">
+                    Owner / Team
+                    <input
+                      type="text"
+                      className="ed-input"
+                      value={pubChallengeOwner}
+                      onChange={(e) => setPubChallengeOwner(e.target.value)}
+                    />
+                  </label>
+                  <label className="ed-field">
+                    First Milestone
+                    <textarea
+                      className="ed-textarea"
+                      style={{ minHeight: '76px' }}
+                      value={pubChallengeMilestone}
+                      onChange={(e) => setPubChallengeMilestone(e.target.value)}
+                    />
+                  </label>
+                </>
               )}
 
               <label className="ed-field">
