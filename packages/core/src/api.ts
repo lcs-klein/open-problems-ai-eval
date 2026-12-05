@@ -198,6 +198,12 @@ export interface ModerationQueueResponse {
   decisions: CollectiveDecision[];
 }
 
+export interface ProposalHistoryResponse {
+  proposal: StoredProposal;
+  audit_logs: AuditLogEntry[];
+  decisions: CollectiveDecision[];
+}
+
 export interface InternalCrosswalkResponse {
   bundle: Omit<InternalBundle, 'programme' | 'literature'> & {
     programme_count: number;

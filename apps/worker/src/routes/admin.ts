@@ -45,7 +45,9 @@ adminRoutes.route('/', adminCmsRoutes);
 adminRoutes.get('/queue', async (c) => {
   const db = c.env.DB;
   const [propRes, revRes, decRes] = await db.batch([
-    db.prepare('SELECT * FROM proposals ORDER BY CASE moderation_status WHEN \'pending\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200'),
+    db.prepare(
+      "SELECT * FROM proposals ORDER BY CASE moderation_status WHEN 'pending' THEN 0 ELSE 1 END, COALESCE(reviewed_at, created_at) DESC LIMIT 200"
+    ),
     db.prepare('SELECT * FROM peer_reviews ORDER BY CASE moderation_status WHEN \'pending\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200'),
     db.prepare('SELECT * FROM collective_decisions ORDER BY decided_at DESC LIMIT 200'),
   ]);
@@ -68,6 +70,40 @@ adminRoutes.get('/queue', async (c) => {
 
   c.header('Cache-Control', 'no-store');
   return c.json(response);
+});
+
+// Full processing history & linked decisions for a single proposal
+adminRoutes.get('/proposals/:id/history', async (c) => {
+  const id = c.req.param('id');
+  const row = await c.env.DB.prepare('SELECT * FROM proposals WHERE id = ?')
+    .bind(id)
+    .first<ProposalRow>();
+  if (!row) return c.json({ error: `Proposal ${id} not found.` }, 404);
+
+  const [logsRes, decRes] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `SELECT * FROM audit_logs
+       WHERE entity_type = 'proposal' AND entity_id = ?
+       ORDER BY created_at DESC`
+    ).bind(id),
+    c.env.DB.prepare(
+      `SELECT id, proposal_id, target_id, outcome, moderator_name,
+              rationale, minority_dissent, decided_at
+       FROM collective_decisions
+       WHERE proposal_id = ? OR (? IS NOT NULL AND id = ?)
+       ORDER BY decided_at DESC`
+    ).bind(id, row.decision_id, row.decision_id),
+  ]);
+
+  const auditLogs = (logsRes.results || []) as unknown as AuditLogEntry[];
+  const decisions = ((decRes.results || []) as unknown as CollectiveDecisionRow[]).map(mapDecision);
+
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    proposal: mapProposal(row),
+    audit_logs: auditLogs,
+    decisions,
+  });
 });
 
 // One-click approve & publish proposal (moderator + admin)

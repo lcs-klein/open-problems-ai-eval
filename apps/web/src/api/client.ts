@@ -16,6 +16,7 @@ import type {
   OpenProblem,
   PeerReview,
   ProposalDraft,
+  ProposalHistoryResponse,
   PublicBootstrapResponse,
   PublishProposalRequest,
   ReleaseRecord,
@@ -133,6 +134,10 @@ export const notificationsApi = {
 
 export const adminApi = {
   getQueue: () => requestJson<ModerationQueueResponse>('/api/admin/queue'),
+  getProposalHistory: (id: string) =>
+    requestJson<ProposalHistoryResponse>(
+      `/api/admin/proposals/${encodeURIComponent(id)}/history`
+    ),
   publishProposal: (id: string, body: PublishProposalRequest) =>
     requestJson<{
       ok: boolean;

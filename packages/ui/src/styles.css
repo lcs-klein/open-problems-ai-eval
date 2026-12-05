@@ -1727,6 +1727,67 @@ button.ed-tag.is-ink:hover {
   background: var(--ed-surface);
 }
 
+.ed-table tbody tr.is-clickable {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ed-table tbody tr.is-clickable:hover,
+.ed-table tbody tr.is-clickable:focus-visible {
+  background: var(--ed-surface);
+}
+
+.ed-table tbody tr.is-clickable.is-selected {
+  background: var(--ed-accent-soft);
+}
+
+/* Processing History Timeline */
+.ed-timeline {
+  display: grid;
+  gap: 10px;
+  position: relative;
+  padding-left: 16px;
+  border-left: 2px solid var(--ed-border);
+  margin-left: 6px;
+}
+
+.ed-timeline-item {
+  position: relative;
+  background: var(--ed-surface);
+  border: 1px solid var(--ed-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.ed-timeline-item::before {
+  content: '';
+  position: absolute;
+  left: -22px;
+  top: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ed-white);
+  border: 2px solid var(--ed-ink-muted);
+}
+
+.ed-timeline-item.is-add::before {
+  border-color: var(--ed-add);
+  background: var(--ed-add);
+}
+
+.ed-timeline-item.is-del::before {
+  border-color: var(--ed-del);
+  background: var(--ed-del);
+}
+
+.ed-timeline-item.is-accent::before {
+  border-color: var(--ed-accent);
+  background: var(--ed-accent);
+}
+
 /* Grid for 5-dimension rubric cards */
 .ed-rubric-cards {
   display: grid;

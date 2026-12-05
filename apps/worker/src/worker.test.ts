@@ -9,6 +9,7 @@ const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: typeof Databa
 import type {
   AuthMeResponse,
   NotificationsResponse,
+  ProposalHistoryResponse,
   PublicBootstrapResponse,
 } from '@opae/core';
 import type { AppBindings } from './env';
@@ -994,5 +995,159 @@ describe('OPAE Worker API integration', () => {
     const exportedBundle = (await exportRes.json()) as PublicBootstrapResponse['bundle'];
     expect(exportedBundle.open_problems.length).toBe(7);
     expect(exportedBundle.references.some((r) => r.id === 'R-CMS-1')).toBe(true);
+  });
+
+  it('returns full processing audit timeline and linked decisions via GET /api/admin/proposals/:id/history', async () => {
+    const login = async (email: string, password: string) => {
+      const res = await app.request(
+        'https://example.workers.dev/api/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://example.workers.dev',
+          },
+          body: JSON.stringify({ email, password }),
+        },
+        env
+      );
+      expect(res.status).toBe(200);
+      return extractCookie(res);
+    };
+
+    const userCookie = await login('user@test.org', 'UserPass1234!');
+    const adminCookie = await login('admin@test.org', 'AdminPass1234!');
+    const adminHeaders = {
+      'Content-Type': 'application/json',
+      Cookie: adminCookie,
+      Origin: 'https://example.workers.dev',
+    };
+
+    const submitProposal = async (title: string) => {
+      const res = await app.request(
+        'https://example.workers.dev/api/public/proposals',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: userCookie,
+            Origin: 'https://example.workers.dev',
+          },
+          body: JSON.stringify({
+            turnstile_token: 'dev-turnstile-bypass',
+            proposal_type: 'revise',
+            target_problem_ids: ['C.F1a'],
+            category: 'F',
+            proposed_title: title,
+            proposed_description: 'Updated description for audit trail testing.',
+            what_changed: 'Clarified scope boundaries',
+            why_changed: 'Improves conceptual precision for evaluation researchers.',
+            is_original_synthesis: true,
+            coi_statement: 'None declared',
+            proposer_name: 'Dr. History',
+          }),
+        },
+        env
+      );
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { id: string }).id;
+    };
+
+    // 1. Multi-step lifecycle: pending -> needs_revision -> approved (published)
+    const propPublishId = await submitProposal('Proposal Revised Then Published');
+
+    const revRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propPublishId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'needs_revision',
+          rationale: 'Please tighten the scope wording before publication.',
+        }),
+      },
+      env
+    );
+    expect(revRes.status).toBe(200);
+
+    const pubRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propPublishId}/publish`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          title: 'Proposal Revised Then Published (Final)',
+          description: 'Finalized evaluation description.',
+          category: 'F',
+          scores: [4, 3, 4, 3, 3],
+          rationale: 'Accepted after scope refinement.',
+          minority_dissent: 'One reviewer preferred keeping the original title.',
+        }),
+      },
+      env
+    );
+    expect(pubRes.status).toBe(200);
+
+    const historyRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propPublishId}/history`,
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(historyRes.status).toBe(200);
+    const history = (await historyRes.json()) as ProposalHistoryResponse;
+    expect(history.proposal.id).toBe(propPublishId);
+    expect(history.proposal.moderation_status).toBe('approved');
+    expect(history.audit_logs.length).toBe(2);
+    const actions = history.audit_logs.map((l) => l.action);
+    expect(actions).toContain('proposal.needs_revision');
+    expect(actions).toContain('proposal.approve_publish');
+    expect(history.decisions.length).toBe(1);
+    expect(history.decisions[0].outcome).toBe('moderator_approved');
+    expect(history.decisions[0].minority_dissent).toContain('original title');
+
+    // 2. Rejected proposal with public Governance ledger decision
+    const propRejectId = await submitProposal('Proposal Rejected Publicly');
+    const rejRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propRejectId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'rejected',
+          rationale: 'Out of scope for the core AI evaluation taxonomy.',
+          record_public_decision: true,
+        }),
+      },
+      env
+    );
+    expect(rejRes.status).toBe(200);
+
+    const rejHistRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propRejectId}/history`,
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(rejHistRes.status).toBe(200);
+    const rejHist = (await rejHistRes.json()) as ProposalHistoryResponse;
+    expect(rejHist.proposal.moderation_status).toBe('rejected');
+    expect(rejHist.audit_logs.length).toBe(1);
+    expect(rejHist.audit_logs[0].action).toBe('proposal.rejected');
+    expect(rejHist.decisions.length).toBe(1);
+    expect(rejHist.decisions[0].outcome).toBe('rejected');
+
+    // 3. Access control & missing ID
+    const userHistRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propPublishId}/history`,
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(userHistRes.status).toBe(403);
+
+    const missingRes = await app.request(
+      'https://example.workers.dev/api/admin/proposals/PROP-DOES-NOT-EXIST/history',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(missingRes.status).toBe(404);
   });
 });
