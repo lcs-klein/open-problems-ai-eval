@@ -38,8 +38,6 @@ export const ModerationQueueTab: React.FC<{
   const [pubNewId, setPubNewId] = useState('');
   const [pubScores, setPubScores] = useState<number[]>([3, 3, 3, 3, 3]);
   const [pubChallengeOwner, setPubChallengeOwner] = useState('');
-  const [pubChallengeMilestone, setPubChallengeMilestone] = useState('');
-  const [pubChallengeStatus, setPubChallengeStatus] = useState('');
   const [pubRationale, setPubRationale] = useState('');
   const [pubDissent, setPubDissent] = useState('');
   const [pubAllowCjk, setPubAllowCjk] = useState(false);
@@ -69,8 +67,6 @@ export const ModerationQueueTab: React.FC<{
     );
     setPubScores(existingTarget?.scores ? [...existingTarget.scores] : [3, 3, 3, 3, 3]);
     setPubChallengeOwner(p.challenge_owner || '');
-    setPubChallengeMilestone(p.challenge_milestone || '');
-    setPubChallengeStatus(p.challenge_status || '');
     setPubRationale(p.why_changed || '');
     setPubDissent('');
     setPubAllowCjk(false);
@@ -96,8 +92,6 @@ export const ModerationQueueTab: React.FC<{
         new_id: pubNewId.trim() || undefined,
         scores: pubScores,
         challenge_owner: pubChallengeOwner || undefined,
-        challenge_milestone: pubChallengeMilestone || undefined,
-        challenge_status: pubChallengeStatus || undefined,
         rationale: pubRationale,
         minority_dissent: pubDissent.trim() || undefined,
         allow_cjk: pubAllowCjk,
@@ -595,35 +589,15 @@ export const ModerationQueueTab: React.FC<{
               )}
 
               {['challenge', 'challenge_update'].includes(activePublish.proposal_type) && (
-                <div className="ed-field-row">
-                  <label className="ed-field" style={{ flex: '1 1 180px' }}>
-                    Owner / Team
-                    <input
-                      type="text"
-                      className="ed-input"
-                      value={pubChallengeOwner}
-                      onChange={(e) => setPubChallengeOwner(e.target.value)}
-                    />
-                  </label>
-                  <label className="ed-field" style={{ flex: '1 1 180px' }}>
-                    Status
-                    <input
-                      type="text"
-                      className="ed-input"
-                      value={pubChallengeStatus}
-                      onChange={(e) => setPubChallengeStatus(e.target.value)}
-                    />
-                  </label>
-                  <label className="ed-field" style={{ flex: '1 1 100%' }}>
-                    First Milestone
-                    <input
-                      type="text"
-                      className="ed-input"
-                      value={pubChallengeMilestone}
-                      onChange={(e) => setPubChallengeMilestone(e.target.value)}
-                    />
-                  </label>
-                </div>
+                <label className="ed-field">
+                  Owner / Team
+                  <input
+                    type="text"
+                    className="ed-input"
+                    value={pubChallengeOwner}
+                    onChange={(e) => setPubChallengeOwner(e.target.value)}
+                  />
+                </label>
               )}
 
               <label className="ed-field">

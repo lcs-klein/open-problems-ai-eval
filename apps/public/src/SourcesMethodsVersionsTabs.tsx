@@ -92,10 +92,19 @@ export const SourcesTab: React.FC<{
               aria-pressed={onlyTable2}
               onClick={() => setOnlyTable2(true)}
             >
-              {t('sources.table2Core', 'Table 2 Core ({count})', { count: table2Count })}
+              {t('sources.table2Core', 'Table 2 Initiatives & Papers ({count})', { count: table2Count })}
             </button>
           </div>
         </div>
+      </div>
+
+      <div className="ed-notice">
+        <span className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
+          {t(
+            'sources.scopeNote',
+            'This catalog brings together the references cited in the paper alongside related research programmes and funding initiatives listed in Table 2. Use the Table 2 filter to view those entries.'
+          )}
+        </span>
       </div>
 
       {highlightedSourceId && (
@@ -126,15 +135,12 @@ export const SourcesTab: React.FC<{
             <tr>
               <th>{t('sources.th.id', 'ID')}</th>
               <th>{t('sources.th.title', 'Title & Link')}</th>
-              <th>{t('sources.th.records', 'Extracted Records')}</th>
-              <th>{t('sources.th.problems', 'Grounded Open Problems')}</th>
+              <th>{t('sources.th.problems', 'Linked Open Problems')}</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((ref) => {
               const linked = problemsByRef[ref.id] ?? [];
-              const direct = ref.extraction_counts?.direct ?? 0;
-              const indirect = ref.extraction_counts?.indirect ?? 0;
               return (
                 <tr key={ref.id}>
                   <td className="ed-mono ed-code">
@@ -163,17 +169,6 @@ export const SourcesTab: React.FC<{
                       {ref.type ?? t('sources.literatureFallback', 'Literature')}
                     </div>
                   </td>
-                  <td className="ed-mono ed-small ed-muted" style={{ whiteSpace: 'nowrap' }}>
-                    {direct + indirect > 0 ? (
-                      <div>
-                        <strong style={{ color: 'var(--ed-ink)' }}>{direct}</strong>{' '}
-                        {t('sources.direct', 'direct')}
-                        {indirect > 0 ? ` · ${indirect} ${t('sources.indirect', 'indirect')}` : ''}
-                      </div>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
                   <td>
                     {linked.length > 0 ? (
                       <div className="ed-chip-row">
@@ -197,7 +192,7 @@ export const SourcesTab: React.FC<{
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={4}>
+                <td colSpan={3}>
                   <div className="ed-inline" style={{ justifyContent: 'space-between', width: '100%' }}>
                     <span className="ed-muted">
                       {t('sources.empty', 'No sources match your current filter.')}

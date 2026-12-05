@@ -7,7 +7,7 @@ import {
   type PublicBundle,
 } from '@opae/core';
 import {
-  CheckIcon,
+  ChevronDownIcon,
   CopyButton,
   DownloadIcon,
   RotateCcwIcon,
@@ -30,9 +30,6 @@ export interface ProposalPrefill {
   proposed_description?: string;
   what_changed?: string;
   why_changed?: string;
-  challenge_milestone?: string;
-  challenge_owner?: string;
-  challenge_status?: string;
   contextLabel?: string;
 }
 
@@ -48,7 +45,7 @@ const EMPTY_DRAFT: ProposalDraft = {
   proposed_description: '',
   what_changed: '',
   why_changed: '',
-  is_original_synthesis: false,
+  is_original_synthesis: true,
   source_url: '',
   source_verification: '',
   used_ai_assistance: false,
@@ -56,9 +53,6 @@ const EMPTY_DRAFT: ProposalDraft = {
   human_verification_steps: '',
   coi_statement: 'None declared',
   proposer_name: '',
-  challenge_milestone: '',
-  challenge_owner: '',
-  challenge_status: '',
 };
 
 export const ProposalDrawer: React.FC<{
@@ -81,6 +75,7 @@ export const ProposalDrawer: React.FC<{
   const [pickerQuery, setPickerQuery] = useState('');
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [packagedJson, setPackagedJson] = useState('');
 
   useEffect(() => {
@@ -89,6 +84,7 @@ export const ProposalDrawer: React.FC<{
     setAttemptedSubmit(false);
     setTouched({});
     setPickerQuery('');
+    setAdvancedOpen(false);
     if (prefill) {
       setDraft((prev) => ({
         ...EMPTY_DRAFT,
@@ -101,11 +97,7 @@ export const ProposalDrawer: React.FC<{
         proposed_description: prefill.proposed_description ?? '',
         what_changed: prefill.what_changed ?? '',
         why_changed: prefill.why_changed ?? '',
-        challenge_milestone: prefill.challenge_milestone ?? '',
-        challenge_owner: prefill.challenge_owner ?? '',
-        challenge_status: prefill.challenge_status ?? '',
-        is_original_synthesis:
-          prefill.proposal_type === 'revise' || prefill.proposal_type === 'challenge_update',
+        is_original_synthesis: true,
       }));
     }
   }, [open, prefill]);
@@ -139,6 +131,19 @@ export const ProposalDrawer: React.FC<{
     return ids;
   }, [bundle.open_problems, bundle.specific_challenges]);
 
+  const focusedChallenge = useMemo(() => {
+    if (
+      prefill?.proposal_type !== 'challenge_update' ||
+      draft.proposal_type !== 'challenge_update' ||
+      draft.target_problem_ids.length !== 1
+    ) {
+      return undefined;
+    }
+    return bundle.specific_challenges.find((c) => c.id === draft.target_problem_ids[0]);
+  }, [bundle.specific_challenges, draft.proposal_type, draft.target_problem_ids, prefill?.proposal_type]);
+
+  const isFocusedClaim = Boolean(focusedChallenge);
+
   const pickerPool = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
     const isChallengeTarget = draft.proposal_type === 'challenge_update';
@@ -163,9 +168,26 @@ export const ProposalDrawer: React.FC<{
     );
   }, [bundle.open_problems, bundle.specific_challenges, draft.proposal_type, pickerQuery]);
 
+  const normalizedDraft = useMemo<ProposalDraft>(() => {
+    const fallbackTitle =
+      isFocusedClaim && !draft.proposed_title.trim()
+        ? focusedChallenge?.title ?? ''
+        : draft.proposed_title;
+    const isChallengeProposal =
+      draft.proposal_type === 'challenge' || draft.proposal_type === 'challenge_update';
+    return {
+      ...draft,
+      proposed_title: fallbackTitle,
+      coi_statement: draft.coi_statement.trim() || 'None declared',
+      challenge_milestone: undefined,
+      challenge_status: undefined,
+      challenge_owner: isChallengeProposal ? draft.proposer_name.trim() || undefined : undefined,
+    };
+  }, [draft, focusedChallenge?.title, isFocusedClaim]);
+
   const validation = useMemo(
-    () => validateProposal(draft, bundle.terminology_rules, knownIds),
-    [draft, bundle.terminology_rules, knownIds]
+    () => validateProposal(normalizedDraft, bundle.terminology_rules, knownIds),
+    [normalizedDraft, bundle.terminology_rules, knownIds]
   );
 
   if (!shouldRender) return null;
@@ -202,17 +224,28 @@ export const ProposalDrawer: React.FC<{
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setAttemptedSubmit(true);
-    if (!validation.valid) return;
+    if (!validation.valid) {
+      const hasAdvErr = Boolean(
+        validation.fieldErrors.source_url ||
+          validation.fieldErrors.source_verification ||
+          validation.fieldErrors.ai_disclosure_details ||
+          validation.fieldErrors.human_verification_steps ||
+          validation.fieldErrors.coi_statement ||
+          (isFocusedClaim && validation.fieldErrors.proposed_title)
+      );
+      if (hasAdvErr) setAdvancedOpen(true);
+      return;
+    }
 
     const finalized: ProposalDraft = {
-      ...draft,
+      ...normalizedDraft,
       id: `PROP-${Date.now().toString(36).toUpperCase()}`,
       created_at: new Date().toISOString(),
     };
     const json = JSON.stringify(finalized, null, 2);
     setPackagedJson(json);
     onProposalCreated(finalized);
-    onNotify(`Proposal ${finalized.id} packaged and saved to Governance log.`);
+    onNotify(`Proposal ${finalized.id} packaged locally.`);
   };
 
   const handleDownloadJson = () => {
@@ -231,6 +264,7 @@ export const ProposalDrawer: React.FC<{
     setTouched({});
     setAttemptedSubmit(false);
     setPackagedJson('');
+    setAdvancedOpen(false);
     onNotify(t('drawer.draftClearedToast', 'Proposal draft cleared.'));
   };
 
@@ -238,35 +272,16 @@ export const ProposalDrawer: React.FC<{
   const isRetire = draft.proposal_type === 'retire';
   const isChallengeUpdate = draft.proposal_type === 'challenge_update';
 
-  const readiness = [
-    {
-      label: t('drawer.readiness.targets', 'Targets & Title'),
-      done: !validation.fieldErrors.target_problem_ids && !validation.fieldErrors.proposed_title,
-    },
-    {
-      label: t('drawer.readiness.why', 'Why Changed'),
-      done: !validation.fieldErrors.why_changed,
-    },
-    {
-      label: t('drawer.readiness.evidence', 'Evidence / AI Disclosure'),
-      done:
-        !validation.fieldErrors.source_url &&
-        !validation.fieldErrors.source_verification &&
-        !validation.fieldErrors.ai_disclosure_details &&
-        !validation.fieldErrors.human_verification_steps,
-    },
-    {
-      label: t('drawer.readiness.author', 'Author & COI'),
-      done: !validation.fieldErrors.proposer_name && !validation.fieldErrors.coi_statement,
-    },
-  ];
+  const modalHeading = isFocusedClaim
+    ? t('drawer.claimTitle', 'Claim or Update Challenge')
+    : t('drawer.offlineTitle', 'Draft Community Proposal');
 
   const repo =
     bundle.participation.github?.repository?.trim() ||
     (typeof __OPAE_GITHUB_REPO__ === 'string' ? __OPAE_GITHUB_REPO__.trim() : '');
   const issueTemplate = bundle.participation.github?.issue_template || 'agenda-proposal.yml';
   const githubIssueUrl = repo
-    ? `https://github.com/${repo}/issues/new?template=${encodeURIComponent(issueTemplate)}&title=${encodeURIComponent(`[Proposal] ${draft.proposed_title || draft.target_problem_ids.join(', ')}`)}`
+    ? `https://github.com/${repo}/issues/new?template=${encodeURIComponent(issueTemplate)}&title=${encodeURIComponent(`[Proposal] ${normalizedDraft.proposed_title || normalizedDraft.target_problem_ids.join(', ')}`)}`
     : null;
 
   return (
@@ -275,16 +290,16 @@ export const ProposalDrawer: React.FC<{
         className={`ed-modal-card ${isClosing ? 'is-closing' : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label={t('drawer.offlineTitle', 'Structured Agenda Proposal')}
+        aria-label={modalHeading}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ed-drawer-head">
           <div>
             <span className="ed-section-label">
-              {prefill?.contextLabel || t('drawer.eyebrow', 'Structured Agenda Proposal')}
+              {prefill?.contextLabel || t('drawer.eyebrow', 'Community Proposal')}
             </span>
             <h2 className="ed-panel-title" style={{ marginTop: '4px' }}>
-              {t('drawer.offlineTitle', 'New Participatory Proposal')}
+              {modalHeading}
             </h2>
           </div>
           <div className="ed-inline">
@@ -309,178 +324,201 @@ export const ProposalDrawer: React.FC<{
         </div>
 
         <form id="proposal-drawer-form" className="ed-drawer-body" onSubmit={handleSubmit} noValidate>
-          <div className="ed-checklist" aria-label="Proposal readiness checklist">
-            {readiness.map((item) => (
-              <span key={item.label} className={`ed-check-item ${item.done ? 'is-done' : ''}`}>
-                <CheckIcon size={12} />
-                <span>{item.label}</span>
-              </span>
-            ))}
-          </div>
-
-          <div className="ed-field-row">
-            <label className="ed-field" style={{ flex: '1 1 210px' }}>
-              {t('drawer.proposalType', 'Proposal Type')}
-              <select
-                className="ed-select"
-                value={draft.proposal_type}
-                onChange={(e) => {
-                  const nextType = e.target.value as ProposalType;
-                  setDraft((prev) => ({
-                    ...prev,
-                    proposal_type: nextType,
-                    target_problem_ids: nextType === 'add' ? [] : prev.target_problem_ids,
-                  }));
-                }}
-              >
-                <option value="revise">{t('drawer.type.revise', 'Revise existing Open Problem')}</option>
-                <option value="add">{t('drawer.type.add', 'Add new Open Problem')}</option>
-                <option value="merge">{t('drawer.type.merge', 'Merge Open Problems (≥ 2 IDs)')}</option>
-                <option value="split">{t('drawer.type.split', 'Split Open Problem')}</option>
-                <option value="retire">{t('drawer.type.retire', 'Retire Open Problem')}</option>
-                <option value="challenge">{t('drawer.type.challenge', 'Add Specific Challenge')}</option>
-                <option value="challenge_update">
-                  {t('drawer.type.challenge_update', 'Update Challenge Milestone / Owner')}
-                </option>
-              </select>
-            </label>
-
-            <label className="ed-field" style={{ flex: '1 1 170px' }}>
-              {t('drawer.category', 'Tier-1 Category')}
-              <select
-                className="ed-select"
-                value={draft.category}
-                onChange={(e) =>
-                  setDraft({ ...draft, category: e.target.value as CategoryCode })
-                }
-              >
-                {(Object.entries(bundle.categories) as Array<[CategoryCode, string]>).map(
-                  ([code, name]) => (
-                    <option key={code} value={code}>
-                      {code} · {catLabel(code, name)}
-                    </option>
-                  )
+          <p className="ed-small ed-muted" style={{ margin: 0, lineHeight: 1.55 }}>
+            {isFocusedClaim
+              ? t(
+                  'drawer.claimIntro',
+                  'Fill in what you want to update (owner/team or status). Submissions are reviewed by human editors before publication.'
+                )
+              : t(
+                  'drawer.generalIntro',
+                  'Fill in the core details below to submit a proposal. All community proposals are reviewed by human editors before publication.'
                 )}
-              </select>
-            </label>
-          </div>
+          </p>
 
-          {needsTargets && (
-            <div className="ed-field">
-              <span>
-                {isChallengeUpdate
-                  ? t('drawer.selectChallenge', 'Select Target Specific Challenge(s)')
-                  : draft.proposal_type === 'merge'
-                    ? t('drawer.selectMerge', 'Select Open Problems to Merge (pick at least 2)')
-                    : t('drawer.selectProblem', 'Select Target Open Problem(s)')}
-              </span>
-              <div className="ed-picker">
-                {draft.target_problem_ids.length > 0 && (
-                  <div className="ed-chip-row">
-                    {draft.target_problem_ids.map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className="ed-tag is-ink ed-mono"
-                        onClick={() => toggleTargetId(id)}
-                        title="Click to remove"
-                      >
-                        <span>{id}</span>
-                        <XIcon size={11} />
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className="ed-search-wrap" style={{ maxWidth: 'none' }}>
-                  <span className="ed-search-icon">
-                    <SearchIcon size={14} />
-                  </span>
-                  <input
-                    type="search"
-                    className="ed-search-input"
-                    value={pickerQuery}
-                    onChange={(e) => setPickerQuery(e.target.value)}
-                    placeholder={
-                      isChallengeUpdate
-                        ? t('drawer.filterChallenges', 'Filter challenges by ID or keyword...')
-                        : t('drawer.filterProblems', 'Filter open problems by ID, § section, or title...')
-                    }
-                  />
-                </div>
-                <div className="ed-picker-list" role="listbox" aria-label="Target items">
-                  {pickerPool.slice(0, 24).map((item) => {
-                    const active = draft.target_problem_ids.includes(item.id);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="ed-picker-option"
-                        aria-pressed={active}
-                        onClick={() => toggleTargetId(item.id)}
-                      >
-                        <span className="ed-mono ed-code" style={{ flexShrink: 0 }}>
-                          {item.id}
-                        </span>
-                        <span
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {item.title}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {pickerPool.length === 0 && (
-                    <span className="ed-small ed-faint" style={{ padding: '6px 8px' }}>
-                      {t('drawer.noMatching', 'No matching agenda items.')}
+          {isFocusedClaim && focusedChallenge ? (
+            <div className="ed-claim-target">
+              <div className="ed-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                <span className="ed-section-label">
+                  {t('drawer.claimTargetLabel', 'Target Challenge')}
+                </span>
+                <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
+                  <span className="ed-mono ed-code">{focusedChallenge.id}</span>
+                  {focusedChallenge.problem_ids.map((pid) => (
+                    <span key={pid} className="ed-tag is-ink ed-mono">
+                      {pid}
                     </span>
-                  )}
+                  ))}
                 </div>
               </div>
-              {showError('target_problem_ids') && (
-                <span className="ed-field-error">{showError('target_problem_ids')}</span>
-              )}
+              <div style={{ fontSize: '14px', fontWeight: 500, lineHeight: 1.45 }}>
+                {focusedChallenge.title}
+              </div>
             </div>
-          )}
+          ) : (
+            <>
+              <div className="ed-field-row">
+                <label className="ed-field" style={{ flex: '1 1 210px' }}>
+                  {t('drawer.proposalType', 'Proposal Type')}
+                  <select
+                    className="ed-select"
+                    value={draft.proposal_type}
+                    onChange={(e) => {
+                      const nextType = e.target.value as ProposalType;
+                      setDraft((prev) => ({
+                        ...prev,
+                        proposal_type: nextType,
+                        target_problem_ids: nextType === 'add' ? [] : prev.target_problem_ids,
+                      }));
+                    }}
+                  >
+                    <option value="revise">{t('drawer.type.revise', 'Revise existing Open Problem')}</option>
+                    <option value="add">{t('drawer.type.add', 'Add new Open Problem')}</option>
+                    <option value="merge">{t('drawer.type.merge', 'Merge Open Problems (≥ 2 IDs)')}</option>
+                    <option value="split">{t('drawer.type.split', 'Split Open Problem')}</option>
+                    <option value="retire">{t('drawer.type.retire', 'Retire Open Problem')}</option>
+                    <option value="challenge">{t('drawer.type.challenge', 'Add Specific Challenge')}</option>
+                    <option value="challenge_update">
+                      {t('drawer.type.challenge_update', 'Claim / Update Specific Challenge')}
+                    </option>
+                  </select>
+                </label>
 
-          <label className="ed-field">
-            {isRetire
-              ? t('drawer.retireSummary', 'Retirement Summary (optional)')
-              : t('drawer.proposedTitle', 'Proposed Title')}
-            <input
-              type="text"
-              className="ed-input"
-              value={draft.proposed_title}
-              onBlur={() => markTouched('proposed_title')}
-              onChange={(e) => setDraft({ ...draft, proposed_title: e.target.value })}
-              placeholder={t(
-                'drawer.titlePlaceholder',
-                'Concise title preserving manuscript terminology...'
+                <label className="ed-field" style={{ flex: '1 1 170px' }}>
+                  {t('drawer.category', 'Category')}
+                  <select
+                    className="ed-select"
+                    value={draft.category}
+                    onChange={(e) =>
+                      setDraft({ ...draft, category: e.target.value as CategoryCode })
+                    }
+                  >
+                    {(Object.entries(bundle.categories) as Array<[CategoryCode, string]>).map(
+                      ([code, name]) => (
+                        <option key={code} value={code}>
+                          {code} · {catLabel(code, name)}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+              </div>
+
+              {needsTargets && (
+                <div className="ed-field">
+                  <span>
+                    {isChallengeUpdate
+                      ? t('drawer.selectChallenge', 'Select Target Specific Challenge(s)')
+                      : draft.proposal_type === 'merge'
+                        ? t('drawer.selectMerge', 'Select Open Problems to Merge (pick at least 2)')
+                        : t('drawer.selectProblem', 'Select Target Open Problem(s)')}
+                  </span>
+                  <div className="ed-picker">
+                    {draft.target_problem_ids.length > 0 && (
+                      <div className="ed-chip-row">
+                        {draft.target_problem_ids.map((id) => (
+                          <button
+                            key={id}
+                            type="button"
+                            className="ed-tag is-ink ed-mono"
+                            onClick={() => toggleTargetId(id)}
+                            title="Click to remove"
+                          >
+                            <span>{id}</span>
+                            <XIcon size={11} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="ed-search-wrap" style={{ maxWidth: 'none' }}>
+                      <span className="ed-search-icon">
+                        <SearchIcon size={14} />
+                      </span>
+                      <input
+                        type="search"
+                        className="ed-search-input"
+                        value={pickerQuery}
+                        onChange={(e) => setPickerQuery(e.target.value)}
+                        placeholder={
+                          isChallengeUpdate
+                            ? t('drawer.filterChallenges', 'Filter challenges by ID or keyword...')
+                            : t('drawer.filterProblems', 'Filter open problems by ID, § section, or title...')
+                        }
+                      />
+                    </div>
+                    <div className="ed-picker-list" role="listbox" aria-label="Target items">
+                      {pickerPool.slice(0, 24).map((item) => {
+                        const active = draft.target_problem_ids.includes(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="ed-picker-option"
+                            aria-pressed={active}
+                            onClick={() => toggleTargetId(item.id)}
+                          >
+                            <span className="ed-mono ed-code" style={{ flexShrink: 0 }}>
+                              {item.id}
+                            </span>
+                            <span
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {item.title}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {pickerPool.length === 0 && (
+                        <span className="ed-small ed-faint" style={{ padding: '6px 8px' }}>
+                          {t('drawer.noMatching', 'No matching agenda items.')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {showError('target_problem_ids') && (
+                    <span className="ed-field-error">{showError('target_problem_ids')}</span>
+                  )}
+                </div>
               )}
-            />
-            {showError('proposed_title') && (
-              <span className="ed-field-error">{showError('proposed_title')}</span>
-            )}
-          </label>
 
-          {!isRetire && (
-            <label className="ed-field">
-              {t('drawer.proposedDesc', 'Proposed Description')}
-              <textarea
-                className="ed-textarea"
-                value={draft.proposed_description}
-                onChange={(e) =>
-                  setDraft({ ...draft, proposed_description: e.target.value })
-                }
-                placeholder={t(
-                  'drawer.descPlaceholder',
-                  '3–4 lines stating the evaluation obstacle, claim, and decision it informs...'
+              <label className="ed-field">
+                {isRetire
+                  ? t('drawer.retireSummary', 'Retirement Summary (optional)')
+                  : t('drawer.proposedTitle', 'Proposed Title')}
+                <input
+                  type="text"
+                  className="ed-input"
+                  value={draft.proposed_title}
+                  onBlur={() => markTouched('proposed_title')}
+                  onChange={(e) => setDraft({ ...draft, proposed_title: e.target.value })}
+                  placeholder={t('drawer.titlePlaceholder', 'Concise, clear title...')}
+                />
+                {showError('proposed_title') && (
+                  <span className="ed-field-error">{showError('proposed_title')}</span>
                 )}
-              />
-            </label>
+              </label>
+
+              {!isRetire && (
+                <label className="ed-field">
+                  {t('drawer.proposedDesc', 'Description (optional)')}
+                  <textarea
+                    className="ed-textarea"
+                    value={draft.proposed_description}
+                    onChange={(e) =>
+                      setDraft({ ...draft, proposed_description: e.target.value })
+                    }
+                    placeholder={t(
+                      'drawer.descPlaceholder',
+                      'Briefly describe the research question, core obstacle, and practical relevance...'
+                    )}
+                  />
+                </label>
+              )}
+            </>
           )}
 
           <TerminologyAlertsPanel
@@ -489,225 +527,255 @@ export const ProposalDrawer: React.FC<{
             fixLabel={t('term.autoRestore', 'Auto-restore locked terms')}
           />
 
-          {isChallengeUpdate && (
-            <div className="ed-field-row">
-              <label className="ed-field" style={{ flex: '1 1 180px' }}>
-                {t('drawer.owner', 'Proposed Owner / Team')}
-                <input
-                  type="text"
-                  className="ed-input"
-                  value={draft.challenge_owner ?? ''}
-                  onChange={(e) =>
-                    setDraft({ ...draft, challenge_owner: e.target.value })
-                  }
-                  placeholder={t('drawer.ownerPlaceholder', 'Name or lab claiming this challenge')}
-                />
-              </label>
-              <label className="ed-field" style={{ flex: '1 1 180px' }}>
-                {t('drawer.status', 'Status')}
-                <select
-                  className="ed-select"
-                  value={draft.challenge_status ?? ''}
-                  onChange={(e) =>
-                    setDraft({ ...draft, challenge_status: e.target.value })
-                  }
-                >
-                  <option value="">{t('drawer.statusKeep', 'Keep current status')}</option>
-                  <option value="Open for owners">Open for owners</option>
-                  <option value="Active investigation">Active investigation</option>
-                  <option value="Benchmark / evidence submitted">Benchmark / evidence submitted</option>
-                </select>
-              </label>
-              <label className="ed-field" style={{ flex: '1 1 100%' }}>
-                {t('drawer.milestone', 'First Concrete Milestone')}
-                <input
-                  type="text"
-                  className="ed-input"
-                  value={draft.challenge_milestone ?? ''}
-                  onChange={(e) =>
-                    setDraft({ ...draft, challenge_milestone: e.target.value })
-                  }
-                  placeholder={t(
-                    'drawer.milestonePlaceholder',
-                    'Observable deliverable or benchmark protocol...'
-                  )}
-                />
-              </label>
-            </div>
-          )}
-
           <label className="ed-field">
-            {t('drawer.whatChanged', 'What Changed (Factual Summary)')}
-            <input
-              type="text"
-              className="ed-input"
-              value={draft.what_changed}
-              onChange={(e) => setDraft({ ...draft, what_changed: e.target.value })}
-              placeholder={t(
-                'drawer.whatPlaceholder',
-                "e.g. Restores manuscript terms 'capabilities' and 'propensities'"
-              )}
-            />
-          </label>
-
-          <label className="ed-field">
-            {t('drawer.whyChanged', 'Why This Change Is Needed (Normative Justification · ≥ 15 chars)')}
+            {isFocusedClaim
+              ? t('drawer.claimNote', 'Note / Suggested Change (required, ≥ 15 chars)')
+              : t('drawer.whyChanged', 'Reason for Change (required, ≥ 15 chars)')}
             <textarea
               className="ed-textarea"
               value={draft.why_changed}
               onBlur={() => markTouched('why_changed')}
               onChange={(e) => setDraft({ ...draft, why_changed: e.target.value })}
-              placeholder={t(
-                'drawer.whyPlaceholder',
-                'Explain what defect, ambiguity, terminology drift, or overlap justifies this change...'
-              )}
+              placeholder={
+                isFocusedClaim
+                  ? t(
+                      'drawer.claimNotePlaceholder',
+                      'e.g. Our group plans to build a benchmark for this challenge, or we suggest narrowing its scope...'
+                    )
+                  : t(
+                      'drawer.whyPlaceholder',
+                      'Briefly explain your suggested edit, claim plan, or what should be clarified...'
+                    )
+              }
             />
             {showError('why_changed') && (
               <span className="ed-field-error">{showError('why_changed')}</span>
             )}
           </label>
 
-          <label className="ed-check-row">
+          <label className="ed-field">
+            {t('drawer.author', 'Your Name / Team (required)')}
             <input
-              type="checkbox"
-              checked={draft.is_original_synthesis}
-              onChange={(e) =>
-                setDraft({ ...draft, is_original_synthesis: e.target.checked })
-              }
+              type="text"
+              className="ed-input"
+              value={draft.proposer_name}
+              onBlur={() => markTouched('proposer_name')}
+              onChange={(e) => setDraft({ ...draft, proposer_name: e.target.value })}
+              placeholder={t('drawer.authorPlaceholder', 'Name, affiliation, or ORCID')}
             />
-            <span>
-              {t(
-                'drawer.originalSynth',
-                'Original synthesis / terminology alignment (no new external URL required)'
-              )}
-            </span>
+            {showError('proposer_name') && (
+              <span className="ed-field-error">{showError('proposer_name')}</span>
+            )}
           </label>
 
-          {!draft.is_original_synthesis && (
-            <div className="ed-field-row">
-              <label className="ed-field" style={{ flex: '1 1 220px' }}>
-                {t('drawer.sourceUrl', 'Public Source URL (https://)')}
-                <input
-                  type="url"
-                  className="ed-input"
-                  value={draft.source_url}
-                  onBlur={() => markTouched('source_url')}
-                  onChange={(e) => setDraft({ ...draft, source_url: e.target.value })}
-                  placeholder="https://arxiv.org/abs/..."
-                />
-                {showError('source_url') && (
-                  <span className="ed-field-error">{showError('source_url')}</span>
-                )}
-              </label>
-              <label className="ed-field" style={{ flex: '1 1 220px' }}>
-                {t('drawer.sourceNote', 'Source Verification Note')}
-                <input
-                  type="text"
-                  className="ed-input"
-                  value={draft.source_verification}
-                  onBlur={() => markTouched('source_verification')}
-                  onChange={(e) =>
-                    setDraft({ ...draft, source_verification: e.target.value })
-                  }
-                  placeholder={t('drawer.sourceNotePlaceholder', 'Section / page checked by human')}
-                />
-                {showError('source_verification') && (
-                  <span className="ed-field-error">{showError('source_verification')}</span>
-                )}
-              </label>
-            </div>
-          )}
-
-          <label className="ed-check-row">
-            <input
-              type="checkbox"
-              checked={draft.used_ai_assistance}
-              onChange={(e) =>
-                setDraft({ ...draft, used_ai_assistance: e.target.checked })
-              }
-            />
-            <span>
-              {t('drawer.usedAi', 'AI assistance was used in drafting or screening (mandatory disclosure)')}
-            </span>
-          </label>
-
-          {draft.used_ai_assistance && (
-            <div className="ed-field-row">
-              <label className="ed-field" style={{ flex: '1 1 220px' }}>
-                {t('drawer.aiDetails', 'AI Assistance Disclosure')}
-                <input
-                  type="text"
-                  className="ed-input"
-                  value={draft.ai_disclosure_details}
-                  onBlur={() => markTouched('ai_disclosure_details')}
-                  onChange={(e) =>
-                    setDraft({ ...draft, ai_disclosure_details: e.target.value })
-                  }
-                  placeholder={t('drawer.aiDetailsPlaceholder', 'Model name and exact role...')}
-                />
-                {showError('ai_disclosure_details') && (
-                  <span className="ed-field-error">{showError('ai_disclosure_details')}</span>
-                )}
-              </label>
-              <label className="ed-field" style={{ flex: '1 1 220px' }}>
-                {t('drawer.humanVerify', 'Human Verification Steps')}
-                <input
-                  type="text"
-                  className="ed-input"
-                  value={draft.human_verification_steps}
-                  onBlur={() => markTouched('human_verification_steps')}
-                  onChange={(e) =>
-                    setDraft({ ...draft, human_verification_steps: e.target.value })
-                  }
-                  placeholder={t(
-                    'drawer.humanVerifyPlaceholder',
-                    'How you checked terminology and citations...'
-                  )}
-                />
-                {showError('human_verification_steps') && (
-                  <span className="ed-field-error">
-                    {showError('human_verification_steps')}
+          <div className="ed-disclosure">
+            <button
+              type="button"
+              className="ed-disclosure-trigger"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((v) => !v)}
+            >
+              <span>
+                {isFocusedClaim
+                  ? t(
+                      'drawer.advancedToggle',
+                      'Optional details (wording edits, source link, COI & AI note)'
+                    )
+                  : t(
+                      'drawer.advancedToggleGeneral',
+                      'Optional details (change summary, source link, COI & AI note)'
+                    )}
+              </span>
+              <span className="ed-inline ed-faint ed-small" style={{ gap: '6px' }}>
+                {!advancedOpen && (
+                  <span>
+                    {t('drawer.advancedSummaryDefault', 'Defaults filled automatically')}
                   </span>
                 )}
-              </label>
-            </div>
-          )}
+                <ChevronDownIcon
+                  size={14}
+                  className={`ed-disclosure-chevron ${advancedOpen ? 'is-open' : ''}`}
+                />
+              </span>
+            </button>
 
-          <div className="ed-field-row">
-            <label className="ed-field" style={{ flex: '1 1 200px' }}>
-              {t('drawer.author', 'Author / Pseudonym')}
-              <input
-                type="text"
-                className="ed-input"
-                value={draft.proposer_name}
-                onBlur={() => markTouched('proposer_name')}
-                onChange={(e) => setDraft({ ...draft, proposer_name: e.target.value })}
-                placeholder={t('drawer.authorPlaceholder', 'Full name, ORCID, or pseudonym')}
-              />
-              {showError('proposer_name') && (
-                <span className="ed-field-error">{showError('proposer_name')}</span>
-              )}
-            </label>
-            <label className="ed-field" style={{ flex: '1 1 220px' }}>
-              {t('drawer.coi', 'Conflict of Interest (COI)')}
-              <input
-                type="text"
-                className="ed-input"
-                value={draft.coi_statement}
-                onBlur={() => markTouched('coi_statement')}
-                onChange={(e) => setDraft({ ...draft, coi_statement: e.target.value })}
-              />
-              {showError('coi_statement') && (
-                <span className="ed-field-error">{showError('coi_statement')}</span>
-              )}
-            </label>
+            {advancedOpen && (
+              <div className="ed-disclosure-body">
+                {isFocusedClaim && (
+                  <>
+                    <label className="ed-field">
+                      {t('drawer.editChallengeTitle', 'Suggest Revised Challenge Title (optional)')}
+                      <input
+                        type="text"
+                        className="ed-input"
+                        value={draft.proposed_title}
+                        onBlur={() => markTouched('proposed_title')}
+                        onChange={(e) => setDraft({ ...draft, proposed_title: e.target.value })}
+                        placeholder={t('drawer.titlePlaceholder', 'Concise, clear title...')}
+                      />
+                      {showError('proposed_title') && (
+                        <span className="ed-field-error">{showError('proposed_title')}</span>
+                      )}
+                    </label>
+                    <label className="ed-field">
+                      {t('drawer.editChallengeDesc', 'Additional Notes / Context (optional)')}
+                      <textarea
+                        className="ed-textarea"
+                        value={draft.proposed_description}
+                        onChange={(e) =>
+                          setDraft({ ...draft, proposed_description: e.target.value })
+                        }
+                        placeholder={t(
+                          'drawer.descPlaceholder',
+                          'Briefly describe the research question, core obstacle, and practical relevance...'
+                        )}
+                      />
+                    </label>
+                  </>
+                )}
+
+                <label className="ed-field">
+                  {t('drawer.whatChanged', 'Short Change Summary (optional)')}
+                  <input
+                    type="text"
+                    className="ed-input"
+                    value={draft.what_changed}
+                    onChange={(e) => setDraft({ ...draft, what_changed: e.target.value })}
+                    placeholder={t(
+                      'drawer.whatPlaceholder',
+                      'e.g. Refine wording or update owner / status'
+                    )}
+                  />
+                </label>
+
+                <label className="ed-check-row">
+                  <input
+                    type="checkbox"
+                    checked={draft.is_original_synthesis}
+                    onChange={(e) =>
+                      setDraft({ ...draft, is_original_synthesis: e.target.checked })
+                    }
+                  />
+                  <span>
+                    {t(
+                      'drawer.originalSynth',
+                      'No new external source URL needed (e.g. claiming, wording edit, or synthesis)'
+                    )}
+                  </span>
+                </label>
+
+                {!draft.is_original_synthesis && (
+                  <div className="ed-field-row">
+                    <label className="ed-field" style={{ flex: '1 1 220px' }}>
+                      {t('drawer.sourceUrl', 'Public Source URL (https://)')}
+                      <input
+                        type="url"
+                        className="ed-input"
+                        value={draft.source_url}
+                        onBlur={() => markTouched('source_url')}
+                        onChange={(e) => setDraft({ ...draft, source_url: e.target.value })}
+                        placeholder="https://arxiv.org/abs/..."
+                      />
+                      {showError('source_url') && (
+                        <span className="ed-field-error">{showError('source_url')}</span>
+                      )}
+                    </label>
+                    <label className="ed-field" style={{ flex: '1 1 220px' }}>
+                      {t('drawer.sourceNote', 'Source Verification Note')}
+                      <input
+                        type="text"
+                        className="ed-input"
+                        value={draft.source_verification}
+                        onBlur={() => markTouched('source_verification')}
+                        onChange={(e) =>
+                          setDraft({ ...draft, source_verification: e.target.value })
+                        }
+                        placeholder={t('drawer.sourceNotePlaceholder', 'Section / page checked')}
+                      />
+                      {showError('source_verification') && (
+                        <span className="ed-field-error">{showError('source_verification')}</span>
+                      )}
+                    </label>
+                  </div>
+                )}
+
+                <label className="ed-check-row">
+                  <input
+                    type="checkbox"
+                    checked={draft.used_ai_assistance}
+                    onChange={(e) =>
+                      setDraft({ ...draft, used_ai_assistance: e.target.checked })
+                    }
+                  />
+                  <span>
+                    {t('drawer.usedAi', 'AI assistance was used in drafting (check to disclose)')}
+                  </span>
+                </label>
+
+                {draft.used_ai_assistance && (
+                  <div className="ed-field-row">
+                    <label className="ed-field" style={{ flex: '1 1 220px' }}>
+                      {t('drawer.aiDetails', 'AI Assistance Disclosure')}
+                      <input
+                        type="text"
+                        className="ed-input"
+                        value={draft.ai_disclosure_details}
+                        onBlur={() => markTouched('ai_disclosure_details')}
+                        onChange={(e) =>
+                          setDraft({ ...draft, ai_disclosure_details: e.target.value })
+                        }
+                        placeholder={t('drawer.aiDetailsPlaceholder', 'Model name and role...')}
+                      />
+                      {showError('ai_disclosure_details') && (
+                        <span className="ed-field-error">{showError('ai_disclosure_details')}</span>
+                      )}
+                    </label>
+                    <label className="ed-field" style={{ flex: '1 1 220px' }}>
+                      {t('drawer.humanVerify', 'Human Verification Steps')}
+                      <input
+                        type="text"
+                        className="ed-input"
+                        value={draft.human_verification_steps}
+                        onBlur={() => markTouched('human_verification_steps')}
+                        onChange={(e) =>
+                          setDraft({ ...draft, human_verification_steps: e.target.value })
+                        }
+                        placeholder={t(
+                          'drawer.humanVerifyPlaceholder',
+                          'How you checked terminology and citations...'
+                        )}
+                      />
+                      {showError('human_verification_steps') && (
+                        <span className="ed-field-error">
+                          {showError('human_verification_steps')}
+                        </span>
+                      )}
+                    </label>
+                  </div>
+                )}
+
+                <label className="ed-field">
+                  {t('drawer.coi', 'Conflict of Interest (COI)')}
+                  <input
+                    type="text"
+                    className="ed-input"
+                    value={draft.coi_statement}
+                    onBlur={() => markTouched('coi_statement')}
+                    onChange={(e) => setDraft({ ...draft, coi_statement: e.target.value })}
+                  />
+                  {showError('coi_statement') && (
+                    <span className="ed-field-error">{showError('coi_statement')}</span>
+                  )}
+                </label>
+              </div>
+            )}
           </div>
 
           {packagedJson && (
             <div className="ed-panel-soft ed-stack" style={{ gap: '10px' }}>
               <div className="ed-between">
                 <strong className="ed-small" style={{ color: 'var(--ed-add)' }}>
-                  {t('drawer.packagedTitle', 'Compliant Proposal Packaged — Next Step')}
+                  {t('drawer.packagedTitle', 'Proposal Packaged — Next Step')}
                 </strong>
                 <div className="ed-inline">
                   <CopyButton
@@ -730,7 +798,7 @@ export const ProposalDrawer: React.FC<{
               <p className="ed-small ed-muted">
                 {t(
                   'drawer.packagedBody',
-                  'This offline-first release does not transmit forms directly. Copy or download the JSON below and paste it into the repository’s GitHub Issue form for human moderator review:'
+                  'This offline edition does not transmit forms directly. Copy or download the JSON below and submit it via the repository’s GitHub Issue form for editorial review:'
                 )}{' '}
                 <code className="ed-mono">{issueTemplate}</code>
               </p>
@@ -754,7 +822,7 @@ export const ProposalDrawer: React.FC<{
 
         <div className="ed-drawer-foot">
           <span className="ed-small ed-faint">
-            {t('drawer.footOffline', 'Auto-saved locally · Offline-first (Strict CSP)')}
+            {t('drawer.footOffline', 'Auto-saved locally · Export JSON for editorial review')}
           </span>
           <div className="ed-inline">
             <button type="button" className="ed-btn" onClick={onClose}>

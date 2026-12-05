@@ -47,19 +47,37 @@ const VALID_TABS: TabId[] = [
   'versions',
 ];
 
-function parseHash(): { tab: TabId; itemId?: string; problemFilter?: string } {
+/**
+ * Temporarily hidden secondary navigation tabs on the live public platform.
+ * Remove an ID (or clear the set) to re-enable its nav link, route, and entry points.
+ */
+const HIDDEN_NAV_TABS: ReadonlySet<TabId> = new Set<TabId>([
+  'methods',
+  'governance',
+  'versions',
+]);
+
+function parseHash(): {
+  tab: TabId;
+  itemId?: string;
+  problemFilter?: string;
+  redirectedFromHidden?: boolean;
+} {
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (!hash) return { tab: 'problems' };
   const [pathPart, queryPart] = hash.split('?');
   const [rawTab, itemId] = pathPart.split('/');
-  const tab: TabId = VALID_TABS.includes(rawTab as TabId)
+  const resolvedTab: TabId = VALID_TABS.includes(rawTab as TabId)
     ? (rawTab as TabId)
     : rawTab === 'participate'
       ? 'governance'
       : 'problems';
+  if (HIDDEN_NAV_TABS.has(resolvedTab)) {
+    return { tab: 'problems', redirectedFromHidden: true };
+  }
   const params = new URLSearchParams(queryPart || '');
   return {
-    tab,
+    tab: resolvedTab,
     itemId: itemId ? decodeURIComponent(itemId) : undefined,
     problemFilter: params.get('problem') ?? undefined,
   };
@@ -259,9 +277,22 @@ const PublicAppShell: React.FC<{
     }
   }, []);
 
+  // Normalize initial hash if it pointed to a temporarily hidden tab
+  useEffect(() => {
+    if (initialRoute.redirectedFromHidden) {
+      window.history.replaceState(null, '', '#problems');
+    }
+  }, [initialRoute.redirectedFromHidden]);
+
   useEffect(() => {
     const onHashChange = () => {
       const parsed = parseHash();
+      if (parsed.redirectedFromHidden) {
+        setTab('problems');
+        setFocusedProblemId('');
+        window.history.replaceState(null, '', '#problems');
+        return;
+      }
       if (!isAuthenticated && (parsed.tab !== 'problems' || parsed.itemId)) {
         setTab('problems');
         setFocusedProblemId('');
@@ -321,9 +352,6 @@ const PublicAppShell: React.FC<{
       human_verification_steps: proposal.human_verification_steps,
       coi_statement: proposal.coi_statement,
       proposer_name: proposal.proposer_name,
-      challenge_milestone: proposal.challenge_milestone,
-      challenge_owner: proposal.challenge_owner,
-      challenge_status: proposal.challenge_status,
       contextLabel: `Revising ${proposal.id}`,
       feedbackNote,
     });
@@ -372,14 +400,14 @@ const PublicAppShell: React.FC<{
       title: t('heading.challenges.title', 'Specific Research Challenges'),
       subtitle: t(
         'heading.challenges.subtitle',
-        'Tier 3 · Volatile, actionable questions grounded in literature and mapped to Open Problems.'
+        'Preliminary research challenges grounded in literature, open for community ownership and refinement.'
       ),
     },
     sources: {
-      title: t('heading.sources.title', 'Public Literature Sources'),
+      title: t('heading.sources.title', 'Literature Sources'),
       subtitle: t(
         'heading.sources.subtitle',
-        'Sanitized evidence catalog with extraction counts and reverse links to Open Problems.'
+        'References cited in the paper alongside Table 2 programmes and initiatives, with reverse links to Open Problems.'
       ),
     },
     methods: {
@@ -412,6 +440,11 @@ const PublicAppShell: React.FC<{
   };
 
   const navigateTab = (next: TabId, label?: string) => {
+    if (HIDDEN_NAV_TABS.has(next)) {
+      setTab('problems');
+      syncHash('problems');
+      return;
+    }
     if (!isAuthenticated && next !== 'problems') {
       openAuthPrompt(
         t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
@@ -504,6 +537,9 @@ const PublicAppShell: React.FC<{
   };
 
   const handleOpenReviewFor = (problemId: string) => {
+    if (HIDDEN_NAV_TABS.has('governance')) {
+      return;
+    }
     if (!isAuthenticated) {
       openAuthPrompt(
         t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
@@ -529,7 +565,7 @@ const PublicAppShell: React.FC<{
       (bundle.participation.decisions?.length ?? 0);
   const totalReleases = serverCounts?.releases ?? releases.length;
 
-  const navItems: Array<{ id: TabId; label: string; count?: number }> = [
+  const allNavItems: Array<{ id: TabId; label: string; count?: number }> = [
     {
       id: 'problems',
       label: t('nav.problems', 'Open Problems'),
@@ -560,6 +596,7 @@ const PublicAppShell: React.FC<{
       count: totalReleases > 0 ? totalReleases : undefined,
     },
   ];
+  const navItems = allNavItems.filter((item) => !HIDDEN_NAV_TABS.has(item.id));
 
   const userInitial = (currentUser?.display_name || currentUser?.email || 'U')
     .trim()
@@ -799,13 +836,12 @@ const PublicAppShell: React.FC<{
                 <span>
                   {t(
                     'masthead.eyebrow',
-                    'Participatory Research Agenda · Human Moderator Governance · '
+                    'Participatory Research Agenda · Human Editorial Review · '
                   )}
                   <span className="ed-mono">{bundle.participation.current_version}</span>
                 </span>
                 <span className="ed-hero-meta-date ed-mono">
-                  Schema v{bundle.schema_version} · {totalOpenProblems}{' '}
-                  {t('nav.problems', 'Open Problems')}
+                  {totalOpenProblems} {t('nav.problems', 'Open Problems')}
                 </span>
               </div>
 
@@ -819,17 +855,14 @@ const PublicAppShell: React.FC<{
                   <p className="ed-hero-subtitle">
                     {t(
                       'hero.italicSub',
-                      'Exploring Participatory vs Shadow Research Agendas'
+                      'A Participatory Research Agenda for AI Evaluation'
                     )}
                   </p>
                   <p className="ed-hero-lead">
-                    {isZh
-                      ? t(
-                          'hero.lead',
-                          'Who decides what AI evaluation should work on next? A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'
-                        )
-                      : bundle.project.subtitle ||
-                        'Who decides what AI evaluation should work on next? A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'}
+                    {t(
+                      'hero.lead',
+                      'A researcher-maintained catalog of open problems and specific challenges in AI evaluation, anchored to the companion paper with human-reviewed community revisions.'
+                    )}
                   </p>
                 </div>
 
@@ -910,7 +943,7 @@ const PublicAppShell: React.FC<{
               onJumpToChallenge={handleJumpToChallenge}
               onOpenSource={handleOpenSource}
               onPropose={handleOpenProposal}
-              onOpenReview={handleOpenReviewFor}
+              onOpenReview={HIDDEN_NAV_TABS.has('governance') ? undefined : handleOpenReviewFor}
               onNotify={setToast}
               isPreviewLocked={isPreviewLocked}
               totalProblemsCount={totalOpenProblems}
@@ -939,17 +972,17 @@ const PublicAppShell: React.FC<{
               onOpenProblem={handleOpenProblem}
             />
           )}
-          {tab === 'methods' && isAuthenticated && (
+          {tab === 'methods' && isAuthenticated && !HIDDEN_NAV_TABS.has('methods') && (
             <MethodsAuditTab bundle={bundle} onNotify={setToast} />
           )}
-          {tab === 'versions' && isAuthenticated && (
+          {tab === 'versions' && isAuthenticated && !HIDDEN_NAV_TABS.has('versions') && (
             <PublicVersionsTab
               bundle={bundle}
               releases={releases}
               onOpenProblem={handleOpenProblem}
             />
           )}
-          {tab === 'governance' && isAuthenticated && (
+          {tab === 'governance' && isAuthenticated && !HIDDEN_NAV_TABS.has('governance') && (
             <OnlineGovernanceTab
               bundle={bundle}
               currentUser={currentUser}
@@ -1014,7 +1047,7 @@ const PublicAppShell: React.FC<{
         <span>
           {t(
             'footer.online',
-            'Open Problems in AI Evaluation · Live Participatory Platform (Sanitized Public Edition)'
+            'Open Problems in AI Evaluation · Participatory Research Platform'
           )}
         </span>
         <div className="ed-inline" style={{ gap: '14px', flexWrap: 'wrap' }}>

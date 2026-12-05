@@ -34,6 +34,16 @@ const VALID_TABS: TabId[] = [
   'versions',
 ];
 
+/**
+ * Temporarily hidden secondary navigation tabs matching the live public platform.
+ * Remove an ID (or clear the set) to re-enable its nav link and route.
+ */
+const HIDDEN_NAV_TABS: ReadonlySet<TabId> = new Set<TabId>([
+  'methods',
+  'governance',
+  'versions',
+]);
+
 const STORAGE_PROPOSALS = 'opae_public_proposals_v2';
 const STORAGE_REVIEWS = 'opae_public_reviews_v2';
 const STORAGE_DECISIONS = 'opae_public_decisions_v2';
@@ -49,19 +59,27 @@ function readStoredList<T>(key: string, fallback: T[]): T[] {
   }
 }
 
-function parseHash(): { tab: TabId; itemId?: string; problemFilter?: string } {
+function parseHash(): {
+  tab: TabId;
+  itemId?: string;
+  problemFilter?: string;
+  redirectedFromHidden?: boolean;
+} {
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (!hash) return { tab: 'problems' };
   const [pathPart, queryPart] = hash.split('?');
   const [rawTab, itemId] = pathPart.split('/');
-  const tab: TabId = VALID_TABS.includes(rawTab as TabId)
+  const resolvedTab: TabId = VALID_TABS.includes(rawTab as TabId)
     ? (rawTab as TabId)
     : rawTab === 'participate'
       ? 'governance'
       : 'problems';
+  if (HIDDEN_NAV_TABS.has(resolvedTab)) {
+    return { tab: 'problems', redirectedFromHidden: true };
+  }
   const params = new URLSearchParams(queryPart || '');
   return {
-    tab,
+    tab: resolvedTab,
     itemId: itemId ? decodeURIComponent(itemId) : undefined,
     problemFilter: params.get('problem') ?? undefined,
   };
@@ -132,8 +150,20 @@ const OfflineAppShell: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (initialRoute.redirectedFromHidden) {
+      window.history.replaceState(null, '', '#problems');
+    }
+  }, [initialRoute.redirectedFromHidden]);
+
+  useEffect(() => {
     const onHashChange = () => {
       const parsed = parseHash();
+      if (parsed.redirectedFromHidden) {
+        setTab('problems');
+        setFocusedProblemId('');
+        window.history.replaceState(null, '', '#problems');
+        return;
+      }
       setTab(parsed.tab);
       if (parsed.tab === 'problems') {
         setFocusedProblemId(parsed.itemId ?? '');
@@ -154,14 +184,14 @@ const OfflineAppShell: React.FC = () => {
       title: t('heading.challenges.title', 'Specific Research Challenges'),
       subtitle: t(
         'heading.challenges.subtitle',
-        'Tier 3 · Volatile, actionable questions grounded in literature and mapped to Open Problems.'
+        'Preliminary research challenges grounded in literature, open for community ownership and refinement.'
       ),
     },
     sources: {
-      title: t('heading.sources.title', 'Public Literature Sources'),
+      title: t('heading.sources.title', 'Literature Sources'),
       subtitle: t(
         'heading.sources.subtitle',
-        'Sanitized evidence catalog with extraction counts and reverse links to Open Problems.'
+        'References cited in the paper alongside Table 2 programmes and initiatives, with reverse links to Open Problems.'
       ),
     },
     methods: {
@@ -194,6 +224,11 @@ const OfflineAppShell: React.FC = () => {
   };
 
   const navigateTab = (next: TabId) => {
+    if (HIDDEN_NAV_TABS.has(next)) {
+      setTab('problems');
+      syncHash('problems');
+      return;
+    }
     if (next !== tab) {
       scrollTopForTabSwitch();
     }
@@ -257,6 +292,9 @@ const OfflineAppShell: React.FC = () => {
   };
 
   const handleOpenReviewFor = (problemId: string) => {
+    if (HIDDEN_NAV_TABS.has('governance')) {
+      return;
+    }
     setFocusedProblemId('');
     scrollTopForTabSwitch();
     setReviewTargetId(problemId);
@@ -269,7 +307,7 @@ const OfflineAppShell: React.FC = () => {
     (bundle.participation.releases?.length ?? 0) ||
     Object.keys(bundle.version_snapshots ?? {}).length;
 
-  const navItems: Array<{ id: TabId; label: string; count?: number }> = [
+  const allNavItems: Array<{ id: TabId; label: string; count?: number }> = [
     {
       id: 'problems',
       label: t('nav.problems', 'Open Problems'),
@@ -300,6 +338,7 @@ const OfflineAppShell: React.FC = () => {
       count: versionCount > 0 ? versionCount : undefined,
     },
   ];
+  const navItems = allNavItems.filter((item) => !HIDDEN_NAV_TABS.has(item.id));
 
   return (
     <div className="ed-shell">
@@ -336,7 +375,7 @@ const OfflineAppShell: React.FC = () => {
             <span>
               {t(
                 'masthead.eyebrow',
-                'Participatory Research Agenda · Human Moderator Governance · '
+                'Participatory Research Agenda · Human Editorial Review · '
               )}
               <span className="ed-mono">{bundle.participation.current_version}</span>
             </span>
@@ -347,13 +386,10 @@ const OfflineAppShell: React.FC = () => {
                 ? t('masthead.title', 'Open Problems in AI Evaluation.')
                 : `${bundle.project.title || 'Open Problems in AI Evaluation'}.`}
             </strong>{' '}
-            {isZh
-              ? t(
-                  'masthead.subtitle',
-                  'A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'
-                )
-              : bundle.project.subtitle ||
-                'A human-led participatory research agenda anchored in locked manuscript terminology, normative change justifications, and zero-gap numerical reproducibility.'}
+            {t(
+              'masthead.subtitle',
+              'A researcher-maintained catalog of open problems and specific challenges in AI evaluation, with human-reviewed community revisions.'
+            )}
           </h1>
         </section>
 
@@ -408,7 +444,7 @@ const OfflineAppShell: React.FC = () => {
               onJumpToChallenge={handleJumpToChallenge}
               onOpenSource={handleOpenSource}
               onPropose={handleOpenProposal}
-              onOpenReview={handleOpenReviewFor}
+              onOpenReview={HIDDEN_NAV_TABS.has('governance') ? undefined : handleOpenReviewFor}
               onNotify={setToast}
               suspendDetailModal={drawerOpen}
             />
@@ -434,11 +470,13 @@ const OfflineAppShell: React.FC = () => {
               onOpenProblem={handleOpenProblem}
             />
           )}
-          {tab === 'methods' && <MethodsAuditTab bundle={bundle} onNotify={setToast} />}
-          {tab === 'versions' && (
+          {tab === 'methods' && !HIDDEN_NAV_TABS.has('methods') && (
+            <MethodsAuditTab bundle={bundle} onNotify={setToast} />
+          )}
+          {tab === 'versions' && !HIDDEN_NAV_TABS.has('versions') && (
             <VersionsTab bundle={bundle} onOpenProblem={handleOpenProblem} />
           )}
-          {tab === 'governance' && (
+          {tab === 'governance' && !HIDDEN_NAV_TABS.has('governance') && (
             <GovernanceTab
               bundle={bundle}
               proposals={proposals}
@@ -476,7 +514,7 @@ const OfflineAppShell: React.FC = () => {
         <span>
           {t(
             'footer.offline',
-            'Open Problems in AI Evaluation · Standalone Offline-First Release (Strict CSP · Sanitized)'
+            'Open Problems in AI Evaluation · Offline Public Edition'
           )}
         </span>
         <span className="ed-mono">

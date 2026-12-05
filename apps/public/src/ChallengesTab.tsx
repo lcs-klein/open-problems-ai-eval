@@ -88,13 +88,25 @@ export const ChallengesTab: React.FC<{
       target_problem_ids: [c.id],
       category: parentCat,
       proposed_title: c.title,
-      what_changed: `Proposes owner, milestone, or status update for challenge ${c.id}.`,
-      contextLabel: `Update Challenge · ${c.id}`,
+      what_changed: `Proposes owner or wording update for challenge ${c.id}.`,
+      contextLabel: `Claim / Update · ${c.id}`,
     });
   };
 
   return (
     <div className="ed-stack">
+      <div className="ed-notice">
+        <span className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
+          <strong style={{ color: 'var(--ed-ink)' }}>
+            {t('challenges.noticeLead', 'Community-improvable proposals:')}
+          </strong>{' '}
+          {t(
+            'challenges.noticeBody',
+            'Unlike the open problems from the paper, these specific challenges are preliminary entries open for community refinement and ownership. Click Claim / Update to propose an owner or wording change—all updates are reviewed by human editors before publication.'
+          )}
+        </span>
+      </div>
+
       <div className="ed-toolbar" style={{ marginBottom: 0 }}>
         <div className="ed-toolbar-top">
           <div className="ed-search-wrap">
@@ -240,7 +252,6 @@ export const ChallengesTab: React.FC<{
                 <span className="ed-sep">·</span>
                 <span className="ed-tag">{c.kind}</span>
                 {c.tractability && <span className="ed-tag">{c.tractability}</span>}
-                {c.status && <span className="ed-tag">{c.status}</span>}
               </div>
               <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
                 {c.problem_ids.map((pid) => (
@@ -268,15 +279,6 @@ export const ChallengesTab: React.FC<{
             <h3 style={{ fontSize: '15.5px', fontWeight: 600, lineHeight: 1.45 }}>
               {c.title}
             </h3>
-
-            {c.first_milestone && (
-              <div className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
-                <strong style={{ color: 'var(--ed-ink)' }}>
-                  {t('challenges.firstMilestone', 'First Milestone')}:
-                </strong>{' '}
-                {c.first_milestone}
-              </div>
-            )}
 
             {c.evidence && c.evidence.length > 0 && (
               <div className="ed-lineage-box" style={{ gap: '6px' }}>

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CategoryCode, OpenProblem, PublicBundle } from '@opae/core';
 import {
-  AUTHOR_LABELS,
   AlertCircleIcon,
   ArrowRightIcon,
   BookOpenIcon,
@@ -15,7 +14,6 @@ import {
   MessageSquareIcon,
   PlusIcon,
   RotateCcwIcon,
-  ScorePills,
   SearchIcon,
   SlidersIcon,
   TerminologyAlertsPanel,
@@ -43,7 +41,7 @@ export const OpenProblemsTab: React.FC<{
   onJumpToChallenge: (problemId: string) => void;
   onOpenSource: (sourceId: string) => void;
   onPropose: (prefill: ProposalPrefill) => void;
-  onOpenReview: (problemId: string) => void;
+  onOpenReview?: (problemId: string) => void;
   onNotify: (msg: string) => void;
   isPreviewLocked?: boolean;
   totalProblemsCount?: number;
@@ -65,7 +63,7 @@ export const OpenProblemsTab: React.FC<{
   onRequireAuth,
   suspendDetailModal = false,
 }) => {
-  const { t, catLabel, govLabel, authorLabel } = useLocale();
+  const { t, catLabel, govLabel } = useLocale();
   const [cat, setCat] = useState<'ALL' | CategoryCode>('ALL');
   const [query, setQuery] = useState('');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -268,7 +266,7 @@ export const OpenProblemsTab: React.FC<{
       proposal_type: 'challenge',
       target_problem_ids: [prob.id],
       category: prob.category,
-      what_changed: `Adds a Tier-3 Specific Challenge grounded under ${prob.id}.`,
+      what_changed: `Adds a specific challenge under ${prob.id}.`,
       contextLabel: `New Challenge for ${prob.id}`,
     });
   };
@@ -426,13 +424,12 @@ export const OpenProblemsTab: React.FC<{
                   total: bundle.open_problems.length,
                 })}
           </span>
-          <span>{t('problems.tier2Hint', 'Tier 2 · Aligned with manuscript')}</span>
+          <span>{t('problems.tier2Hint', 'Aligned with the companion paper')}</span>
         </div>
 
         <div key={`${cat}-${filterMode}`} className="ed-card-list ed-substage-enter">
           {filtered.map((p) => {
             const cCount = challengeCountByProblem[p.id] ?? 0;
-            const isHuman = p.provenance.author_type === 'human';
             const needsWhy = p.lineage.justification_status === 'needs_human_justification';
             const isUnaligned = p.paper_section_id === 'UNALIGNED_PROPOSAL';
             return (
@@ -480,11 +477,6 @@ export const OpenProblemsTab: React.FC<{
                             count: p.terminology_alerts.length,
                           })}
                         </span>
-                      </span>
-                    )}
-                    {isHuman && (
-                      <span className="ed-tag is-add">
-                        {t('problems.humanTag', 'Human retained')}
                       </span>
                     )}
                     {!isPreviewLocked && needsWhy && (
@@ -699,87 +691,64 @@ export const OpenProblemsTab: React.FC<{
                   fixLabel={t('term.restoreLocked', 'Restore Locked Terms')}
                 />
 
-                <div className="ed-kv-list">
-                  <div className="ed-kv-row">
-                    <span className="ed-kv-label">{t('problems.kv.governance', 'Governance')}</span>
-                    <span className="ed-kv-val">
+                <div className="ed-lineage-box" style={{ gap: '6px' }}>
+                  <div className="ed-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                    <span className="ed-section-label">
+                      {t('problems.kv.governance', 'Governance')}
+                    </span>
+                    <span className="ed-tag">
                       {govLabel(
                         renderedProblem.governance.status,
                         GOVERNANCE_LABELS[renderedProblem.governance.status] ??
                           renderedProblem.governance.status
                       )}
+                      {renderedProblem.governance.moderator_signoff.moderator_name
+                        ? ` · ${renderedProblem.governance.moderator_signoff.moderator_name} (${renderedProblem.governance.moderator_signoff.decision_date})`
+                        : ''}
                     </span>
                   </div>
-                  <div className="ed-kv-row">
-                    <span className="ed-kv-label">{t('problems.kv.authorship', 'Authorship')}</span>
-                    <span className="ed-kv-val">
-                      {authorLabel(
-                        renderedProblem.provenance.author_type,
-                        AUTHOR_LABELS[renderedProblem.provenance.author_type] ??
-                          renderedProblem.provenance.author_type
-                      )}
-                    </span>
-                  </div>
-                  {renderedProblem.confidence && (
-                    <div className="ed-kv-row">
-                      <span className="ed-kv-label">
-                        {t('problems.kv.confidence', 'Screening Confidence')}
-                      </span>
-                      <span className="ed-kv-val" style={{ textTransform: 'capitalize' }}>
-                        {renderedProblem.confidence}
-                      </span>
+                  <p className="ed-small ed-muted" style={{ margin: 0, lineHeight: 1.5 }}>
+                    {t(
+                      'problems.govHelp',
+                      'Open problems are anchored to the paper. Community revisions and additions are reviewed by human editors before publication.'
+                    )}
+                  </p>
+                </div>
+
+                {renderedProblem.lineage.type !== 'manuscript_v2' &&
+                  (renderedProblem.lineage.what_changed || renderedProblem.lineage.why_changed) && (
+                    <div className="ed-lineage-grid">
+                      <div className="ed-lineage-box">
+                        <span className="ed-section-label">
+                          {t('problems.whatChanged', 'What Changed')}
+                        </span>
+                        <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.55 }}>
+                          {renderedProblem.lineage.what_changed}
+                        </p>
+                        {renderedProblem.lineage.predecessors &&
+                          renderedProblem.lineage.predecessors.length > 0 && (
+                            <div className="ed-inline" style={{ flexWrap: 'wrap', marginTop: '4px' }}>
+                              <span className="ed-faint ed-small">
+                                {t('problems.predecessors', 'Predecessors:')}
+                              </span>
+                              {renderedProblem.lineage.predecessors.map((pred) => (
+                                <span key={pred} className="ed-tag ed-mono">
+                                  {pred}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                      </div>
+                      <div className="ed-lineage-box">
+                        <span className="ed-section-label">
+                          {t('problems.whyChanged', 'Why This Change Was Needed')}
+                        </span>
+                        <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.55 }}>
+                          {renderedProblem.lineage.why_changed}
+                        </p>
+                      </div>
                     </div>
                   )}
-                  <div className="ed-kv-row">
-                    <span className="ed-kv-label">
-                      {t('problems.kv.signoff', 'Moderator Sign-off')}
-                    </span>
-                    <span className="ed-kv-val">
-                      {renderedProblem.governance.moderator_signoff.moderator_name
-                        ? `${renderedProblem.governance.moderator_signoff.moderator_name} (${renderedProblem.governance.moderator_signoff.decision_date})`
-                        : t('problems.kv.pendingReview', 'Pending human review')}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="ed-lineage-grid">
-                  <div className="ed-lineage-box">
-                    <span className="ed-section-label">
-                      {t('problems.whatChanged', 'What Changed')}
-                    </span>
-                    <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.55 }}>
-                      {renderedProblem.lineage.what_changed}
-                    </p>
-                    {renderedProblem.lineage.predecessors &&
-                      renderedProblem.lineage.predecessors.length > 0 && (
-                        <div className="ed-inline" style={{ flexWrap: 'wrap', marginTop: '4px' }}>
-                          <span className="ed-faint ed-small">
-                            {t('problems.predecessors', 'Predecessors:')}
-                          </span>
-                          {renderedProblem.lineage.predecessors.map((pred) => (
-                            <span key={pred} className="ed-tag ed-mono">
-                              {pred}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                  </div>
-                  <div className="ed-lineage-box">
-                    <span className="ed-section-label">
-                      {t('problems.whyChanged', 'Why This Change Was Needed')}
-                    </span>
-                    <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.55 }}>
-                      {renderedProblem.lineage.why_changed}
-                    </p>
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gap: '8px' }}>
-                  <span className="ed-section-label">
-                    {t('problems.rubricHeading', 'Five-Dimension Rubric Scores')}
-                  </span>
-                  <ScorePills scores={renderedProblem.scores} />
-                </div>
 
                 {renderedProblem.research_targets && renderedProblem.research_targets.length > 0 && (
                   <div className="ed-lineage-box" style={{ gap: '6px' }}>
@@ -796,10 +765,25 @@ export const OpenProblemsTab: React.FC<{
                   </div>
                 )}
 
+                {renderedProblem.stakeholders && renderedProblem.stakeholders.length > 0 && (
+                  <div className="ed-stack" style={{ gap: '6px' }}>
+                    <span className="ed-section-label">
+                      {t('problems.stakeholdersHeading', 'Stakeholders')}
+                    </span>
+                    <div className="ed-chip-row">
+                      {renderedProblem.stakeholders.map((st) => (
+                        <span key={st} className="ed-tag">
+                          {st}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {renderedProblem.reference_ids && renderedProblem.reference_ids.length > 0 && (
                   <div className="ed-stack" style={{ gap: '8px' }}>
                     <span className="ed-section-label">
-                      {t('problems.citedLiterature', 'Cited Public Literature ({count})', {
+                      {t('problems.citedLiterature', 'Cited Literature ({count})', {
                         count: renderedProblem.reference_ids.length,
                       })}
                     </span>
@@ -820,30 +804,10 @@ export const OpenProblemsTab: React.FC<{
                   </div>
                 )}
 
-                <div className="ed-lineage-box" style={{ gap: '6px' }}>
-                  <span className="ed-section-label">
-                    {t('problems.provenanceHeading', 'Provenance & Disclosed AI Role')}
-                  </span>
-                  <p className="ed-small ed-muted">
-                    <strong>{t('problems.attribution', 'Attribution:')}</strong>{' '}
-                    {renderedProblem.provenance.proposer_name}
-                  </p>
-                  <p className="ed-small ed-muted">
-                    <strong>{t('problems.aiRole', 'AI Role:')}</strong>{' '}
-                    {renderedProblem.provenance.known_ai_role}
-                  </p>
-                  {renderedProblem.stakeholders && renderedProblem.stakeholders.length > 0 && (
-                    <p className="ed-small ed-muted">
-                      <strong>{t('problems.stakeholders', 'Stakeholders:')}</strong>{' '}
-                      {renderedProblem.stakeholders.join(' · ')}
-                    </p>
-                  )}
-                </div>
-
                 <div className="ed-stack" style={{ gap: '8px' }}>
                   <div className="ed-between">
                     <span className="ed-section-label">
-                      {t('problems.mappedChallenges', 'Tier-3 Specific Challenges ({count})', {
+                      {t('problems.mappedChallenges', 'Specific Challenges ({count})', {
                         count: mappedChallenges.length,
                       })}
                     </span>
@@ -891,7 +855,7 @@ export const OpenProblemsTab: React.FC<{
                     <p className="ed-small ed-faint">
                       {t(
                         'problems.noChallenges',
-                        'No illustrative seed challenges are mapped yet for {id}. Community contributors can propose concrete, tractable challenges directly.',
+                        'No specific challenges are linked to {id} yet. Community members can propose concrete challenges directly.',
                         { id: renderedProblem.id }
                       )}
                     </p>
@@ -915,14 +879,16 @@ export const OpenProblemsTab: React.FC<{
                     )
                   }
                 />
-                <button
-                  type="button"
-                  className="ed-btn is-sm"
-                  onClick={() => onOpenReview(renderedProblem.id)}
-                >
-                  <MessageSquareIcon size={13} />
-                  <span>{t('problems.peerReview', 'Peer Review')}</span>
-                </button>
+                {onOpenReview && (
+                  <button
+                    type="button"
+                    className="ed-btn is-sm"
+                    onClick={() => onOpenReview(renderedProblem.id)}
+                  >
+                    <MessageSquareIcon size={13} />
+                    <span>{t('problems.peerReview', 'Peer Review')}</span>
+                  </button>
+                )}
               </div>
 
               <div className="ed-inline">

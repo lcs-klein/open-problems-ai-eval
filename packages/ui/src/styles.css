@@ -204,7 +204,9 @@ p {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 22px;
+  margin-inline: auto;
+  gap: clamp(24px, 3vw, 40px);
+  padding-inline: 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -217,7 +219,7 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 2px;
+  padding: 6px 4px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -1602,6 +1604,7 @@ button.ed-tag.is-ink:hover {
 .ed-field-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 14px;
 }
 
@@ -2331,17 +2334,14 @@ button.ed-tag.is-ink:hover {
     padding: 14px 22px;
   }
   .ed-topbar-inner.is-minimal {
-    flex-wrap: wrap;
     padding: 14px 22px;
-    row-gap: 12px;
+    gap: 16px;
   }
   .ed-topbar-right {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    flex-basis: 100%;
-    gap: 12px 18px;
-    border-top: 1px solid var(--ed-border);
-    padding-top: 10px;
+    gap: 16px;
+  }
+  .ed-topbar-links {
+    gap: clamp(18px, 2.2vw, 30px);
   }
   .ed-hero-inner {
     padding: 36px 22px 48px;
@@ -2365,6 +2365,9 @@ button.ed-tag.is-ink:hover {
   }
   .ed-topbar-actions {
     order: -1;
+  }
+  .ed-topbar-right .ed-topbar-actions {
+    order: 0;
   }
   .ed-nav {
     grid-column: 1 / -1;
@@ -2424,6 +2427,26 @@ button.ed-tag.is-ink:hover {
     border-bottom: 0;
     box-shadow: -12px 0 36px rgba(20, 20, 19, 0.16);
     align-content: start;
+  }
+}
+
+@media (max-width: 980px) {
+  .ed-topbar-inner.is-minimal {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+  .ed-topbar-right {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    flex-basis: 100%;
+    gap: 12px 18px;
+    border-top: 1px solid var(--ed-border);
+    padding-top: 10px;
+  }
+  .ed-topbar-links {
+    margin-inline: 0;
+    gap: 22px;
+    padding-inline: 0;
   }
 }
 
@@ -3061,3 +3084,57 @@ button.ed-tag.is-ink:hover {
     animation-duration: 1ms !important;
   }
 }
+
+/* Collapsible advanced options & focused target cards inside proposal modals */
+.ed-disclosure {
+  border: 1px solid var(--ed-border);
+  border-radius: 8px;
+  background: var(--ed-surface);
+  overflow: hidden;
+}
+
+.ed-disclosure-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ed-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ed-disclosure-trigger:hover {
+  background: var(--ed-hover);
+}
+
+.ed-disclosure-body {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid var(--ed-border);
+  background: var(--ed-bg);
+}
+
+.ed-claim-target {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--ed-border);
+  background: var(--ed-surface);
+}
+
+.ed-disclosure-chevron {
+  transition: transform 160ms ease;
+}
+
+.ed-disclosure-chevron.is-open {
+  transform: rotate(180deg);
+}
+
