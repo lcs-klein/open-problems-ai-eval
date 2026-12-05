@@ -25,6 +25,6 @@
   ],
   "vars": {
     "ENVIRONMENT": "production",
-    "TURNSTILE_HOSTNAMES": "eval.lcsklein.xyz,open-problems-ai-eval.lcs-klein.workers.dev"
+    "TURNSTILE_HOSTNAMES": "eval.ai-evaluation.org,eval.lcsklein.xyz,open-problems-ai-eval.lcs-klein.workers.dev"
   }
 }
