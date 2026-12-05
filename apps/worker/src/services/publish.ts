@@ -5,6 +5,7 @@ import {
   type CategoryCode,
   type OpenProblem,
   type PublishProposalRequest,
+  type ReferenceItem,
   type SpecificChallenge,
   type StoredProposal,
   type TerminologyRule,
@@ -15,8 +16,10 @@ import {
   buildNotificationInsert,
   mapChallenge,
   mapPublicOpenProblem,
+  mapReference,
   parseJson,
   type OpenProblemRow,
+  type ReferenceRow,
   type SpecificChallengeRow,
 } from './mappers';
 
@@ -603,18 +606,34 @@ export async function publishProposalTransaction(
   };
 }
 
+export const SNAPSHOT_META_KEYS = [
+  'project',
+  'taxonomy',
+  'categories',
+  'rubric',
+  'terminology_rules',
+  'reproduce_packages',
+  'site_settings',
+  'site_copy',
+] as const;
+
+export interface FullAgendaSnapshot {
+  open_problems: OpenProblem[];
+  specific_challenges: SpecificChallenge[];
+  references?: ReferenceItem[];
+  meta?: Record<string, unknown>;
+  captured_at: string;
+}
+
 /**
- * Captures the full live active agenda as a frozen Release snapshot object.
+ * Captures the full live active agenda (problems, challenges, references, site config/copy)
+ * as a frozen Release snapshot object.
  */
 export async function buildLiveSnapshotPayload(db: D1Database): Promise<{
   problemIds: string[];
-  snapshot: {
-    open_problems: OpenProblem[];
-    specific_challenges: SpecificChallenge[];
-    captured_at: string;
-  };
+  snapshot: FullAgendaSnapshot;
 }> {
-  const [probRes, chalRes] = await db.batch([
+  const [probRes, chalRes, refRes, metaRes] = await db.batch([
     db.prepare(
       `SELECT id, category, title, description, scores_json, paper_section_id,
               manuscript_alignment, status, lineage_json, provenance_json,
@@ -628,6 +647,13 @@ export async function buildLiveSnapshotPayload(db: D1Database): Promise<{
               is_active, sort_order, updated_at
        FROM specific_challenges WHERE is_active = 1 ORDER BY sort_order ASC, id ASC`
     ),
+    db.prepare(
+      `SELECT id, title, url, type, table2, extraction_counts_json, extra_json, sort_order, updated_at
+       FROM public_references ORDER BY sort_order ASC, id ASC`
+    ),
+    db.prepare(
+      `SELECT key, value_json FROM agenda_meta WHERE key IN (${SNAPSHOT_META_KEYS.map(() => '?').join(', ')})`
+    ).bind(...SNAPSHOT_META_KEYS),
   ]);
 
   const open_problems = ((probRes.results || []) as unknown as OpenProblemRow[]).map(
@@ -636,20 +662,30 @@ export async function buildLiveSnapshotPayload(db: D1Database): Promise<{
   const specific_challenges = (
     (chalRes.results || []) as unknown as SpecificChallengeRow[]
   ).map(mapChallenge);
+  const references = ((refRes.results || []) as unknown as ReferenceRow[]).map(mapReference);
+  const meta: Record<string, unknown> = {};
+  for (const row of (metaRes.results || []) as Array<{ key: string; value_json: string }>) {
+    meta[row.key] = parseJson(row.value_json, null);
+  }
 
   return {
     problemIds: open_problems.map((p) => p.id),
     snapshot: {
       open_problems,
       specific_challenges,
+      references,
+      meta,
       captured_at: new Date().toISOString(),
     },
   };
 }
 
-export function extractSnapshotProblems(
-  rawSnapshotJson: string
-): { open_problems: OpenProblem[]; specific_challenges?: SpecificChallenge[] } | null {
+export function extractSnapshotProblems(rawSnapshotJson: string): {
+  open_problems: OpenProblem[];
+  specific_challenges?: SpecificChallenge[];
+  references?: ReferenceItem[];
+  meta?: Record<string, unknown>;
+} | null {
   const parsed = parseJson<Record<string, unknown>>(rawSnapshotJson, {});
   if (Array.isArray(parsed.open_problems)) {
     return {
@@ -657,6 +693,13 @@ export function extractSnapshotProblems(
       specific_challenges: Array.isArray(parsed.specific_challenges)
         ? (parsed.specific_challenges as SpecificChallenge[])
         : undefined,
+      references: Array.isArray(parsed.references)
+        ? (parsed.references as ReferenceItem[])
+        : undefined,
+      meta:
+        parsed.meta && typeof parsed.meta === 'object'
+          ? (parsed.meta as Record<string, unknown>)
+          : undefined,
     };
   }
   return null;

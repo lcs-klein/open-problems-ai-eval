@@ -1,9 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { AuthorType, CategoryCode, GovernanceStatus } from '@opae/core';
+import type { AuthorType, CategoryCode, GovernanceStatus, SiteCopyOverrides } from '@opae/core';
 import zhCatalog from './zhCatalog.json';
 
 export type Locale = 'en' | 'zh';
 export type ZhKey = keyof typeof zhCatalog;
+
+export function getDefaultZh(key: ZhKey): string {
+  return zhCatalog[key] ?? '';
+}
+
+export function pickLocalized(enVal: string, zhVal: string | undefined, isZh: boolean): string {
+  if (isZh && typeof zhVal === 'string' && zhVal.trim() !== '') {
+    return zhVal;
+  }
+  return enVal;
+}
 
 const LOCALE_STORAGE_KEY = 'opae_ui_locale_v1';
 
@@ -43,6 +54,7 @@ export interface LocaleContextValue {
   isZh: boolean;
   setLocale: (next: Locale) => void;
   toggleLocale: () => void;
+  setOverrides: (next?: SiteCopyOverrides) => void;
   t: (key: ZhKey, enText: string, vars?: Record<string, string | number>) => string;
   catLabel: (code: CategoryCode, fallbackEn?: string) => string;
   govLabel: (status: GovernanceStatus, fallbackEn?: string) => string;
@@ -57,6 +69,7 @@ const LocaleContext = createContext<LocaleContextValue>({
   isZh: false,
   setLocale: () => {},
   toggleLocale: () => {},
+  setOverrides: () => {},
   t: defaultT,
   catLabel: (code, fallbackEn) => fallbackEn ?? code,
   govLabel: (status, fallbackEn) => fallbackEn ?? status,
@@ -73,8 +86,20 @@ function readStoredLocale(): Locale {
   return 'en';
 }
 
-export const LocaleProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const LocaleProvider: React.FC<{
+  children: React.ReactNode;
+  overrides?: SiteCopyOverrides;
+}> = ({ children, overrides: propOverrides }) => {
   const [locale, setLocaleState] = useState<Locale>(readStoredLocale);
+  const [runtimeOverrides, setRuntimeOverrides] = useState<SiteCopyOverrides | undefined>(
+    propOverrides
+  );
+
+  useEffect(() => {
+    if (propOverrides !== undefined) {
+      setRuntimeOverrides(propOverrides);
+    }
+  }, [propOverrides]);
 
   useEffect(() => {
     try {
@@ -95,12 +120,22 @@ export const LocaleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setLocaleState((prev) => (prev === 'en' ? 'zh' : 'en'));
   }, []);
 
+  const setOverrides = useCallback((next?: SiteCopyOverrides) => {
+    setRuntimeOverrides(next);
+  }, []);
+
   const t = useCallback(
     (key: ZhKey, enText: string, vars?: Record<string, string | number>) => {
-      const raw = locale === 'zh' ? zhCatalog[key] : enText;
+      const overrideVal = runtimeOverrides?.[key]?.[locale];
+      const raw =
+        typeof overrideVal === 'string' && overrideVal.trim() !== ''
+          ? overrideVal
+          : locale === 'zh'
+            ? zhCatalog[key]
+            : enText;
       return interpolate(raw, vars);
     },
-    [locale]
+    [locale, runtimeOverrides]
   );
 
   const catLabel = useCallback(
@@ -139,12 +174,13 @@ export const LocaleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isZh: locale === 'zh',
       setLocale,
       toggleLocale,
+      setOverrides,
       t,
       catLabel,
       govLabel,
       authorLabel,
     }),
-    [locale, setLocale, toggleLocale, t, catLabel, govLabel, authorLabel]
+    [locale, setLocale, toggleLocale, setOverrides, t, catLabel, govLabel, authorLabel]
   );
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;

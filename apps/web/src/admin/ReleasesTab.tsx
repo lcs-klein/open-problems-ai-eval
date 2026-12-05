@@ -17,7 +17,29 @@ export const ReleasesTab: React.FC<{
   const [kind, setKind] = useState('consensus');
   const [summary, setSummary] = useState('');
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleExportBundle = async () => {
+    setError(null);
+    setExporting(true);
+    try {
+      const { blob, filename } = await adminApi.exportPublicBundle();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onNotify(`Exported full live public bundle JSON (${filename}).`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to export live public bundle.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,7 +72,9 @@ export const ReleasesTab: React.FC<{
     try {
       const res = await adminApi.rollbackRelease(id, reason.trim());
       await onRefresh();
-      onNotify(`Rolled back live agenda to ${res.restored_release} (${res.problem_count} items).`);
+      onNotify(
+        `Rolled back live site to ${res.restored_release} (${res.problem_count} problems, ${res.challenge_count ?? 0} challenges, ${res.reference_count ?? 0} sources).`
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Rollback failed.');
     } finally {
@@ -60,13 +84,36 @@ export const ReleasesTab: React.FC<{
 
   return (
     <div className="ed-stack">
+      <section className="ed-panel ed-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <span className="ed-section-label">Live D1 Backup &amp; Offline Sync</span>
+          <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
+            Export Full Live Public Bundle JSON
+          </h2>
+          <p className="ed-small ed-muted" style={{ marginTop: '2px' }}>
+            Downloads all live Open Problems, Specific Challenges, Literature Sources, Site Copy,
+            and Runtime Settings directly from Cloudflare D1 as a single backup JSON file.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="ed-btn is-primary"
+          disabled={exporting}
+          onClick={() => void handleExportBundle()}
+        >
+          <DownloadIcon size={14} />
+          <span>{exporting ? 'Exporting…' : 'Export Live JSON Backup'}</span>
+        </button>
+      </section>
+
       <form className="ed-panel ed-form" onSubmit={handleCreate}>
         <div className="ed-between">
           <div>
-            <h2 className="ed-panel-title">Freeze New Version Snapshot</h2>
+            <h2 className="ed-panel-title">Freeze New Full-Site Version Snapshot</h2>
             <p className="ed-small ed-muted" style={{ marginTop: '2px' }}>
-              Captures all {activeProblemCount} active Open Problems &amp; Specific Challenges into
-              an immutable release for academic citation, JSON download, and rollback safety.
+              Captures all {activeProblemCount} active Open Problems, Specific Challenges,
+              Literature Sources, and Site Config/Copy into an immutable release for academic
+              citation, JSON download, and one-click full-site rollback.
             </p>
           </div>
         </div>

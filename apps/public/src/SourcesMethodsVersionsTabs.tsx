@@ -6,11 +6,13 @@ import {
   ChevronDownIcon,
   CopyButton,
   DownloadIcon,
+  EditIcon,
   FrontierChart,
   RotateCcwIcon,
   SearchIcon,
   SlidingSubtabs,
   XIcon,
+  pickLocalized,
   useLocale,
   type ZhKey,
 } from '@opae/ui';
@@ -20,8 +22,9 @@ export const SourcesTab: React.FC<{
   highlightedSourceId?: string;
   onClearHighlight?: () => void;
   onOpenProblem: (problemId: string) => void;
-}> = ({ bundle, highlightedSourceId = '', onClearHighlight, onOpenProblem }) => {
-  const { t } = useLocale();
+  onAdminEditSource?: (sourceId: string) => void;
+}> = ({ bundle, highlightedSourceId = '', onClearHighlight, onOpenProblem, onAdminEditSource }) => {
+  const { t, isZh } = useLocale();
   const [query, setQuery] = useState('');
   const [onlyTable2, setOnlyTable2] = useState(false);
 
@@ -150,6 +153,19 @@ export const SourcesTab: React.FC<{
                         Table 2
                       </span>
                     )}
+                    {onAdminEditSource && (
+                      <div style={{ marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className="ed-quick-edit-btn"
+                          onClick={() => onAdminEditSource(ref.id)}
+                          title={`Edit ${ref.id} in Admin CMS`}
+                        >
+                          <EditIcon size={11} />
+                          <span>{t('cms.quickEdit', 'Edit')}</span>
+                        </button>
+                      </div>
+                    )}
                   </td>
                   <td>
                     {ref.url ? (
@@ -159,14 +175,18 @@ export const SourcesTab: React.FC<{
                         rel="noreferrer noopener"
                         className="ed-inline"
                       >
-                        <span>{ref.title}</span>
+                        <span>{pickLocalized(ref.title, ref.i18n?.zh?.title, isZh)}</span>
                         <ArrowUpRightIcon size={13} />
                       </a>
                     ) : (
-                      ref.title
+                      pickLocalized(ref.title, ref.i18n?.zh?.title, isZh)
                     )}
                     <div className="ed-small ed-faint" style={{ marginTop: '2px' }}>
-                      {ref.type ?? t('sources.literatureFallback', 'Literature')}
+                      {pickLocalized(
+                        ref.type ?? t('sources.literatureFallback', 'Literature'),
+                        ref.i18n?.zh?.type,
+                        isZh
+                      )}
                     </div>
                   </td>
                   <td>

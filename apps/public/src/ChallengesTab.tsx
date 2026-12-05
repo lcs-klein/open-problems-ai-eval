@@ -7,6 +7,7 @@ import {
   RotateCcwIcon,
   SearchIcon,
   XIcon,
+  pickLocalized,
   useLocale,
 } from '@opae/ui';
 import type { ProposalPrefill } from './ProposalDrawer';
@@ -18,6 +19,7 @@ export const ChallengesTab: React.FC<{
   onOpenProblem: (problemId: string) => void;
   onOpenSource?: (sourceId: string) => void;
   onProposeChallengeUpdate: (prefill: ProposalPrefill) => void;
+  onAdminEditChallenge?: (challengeId: string) => void;
 }> = ({
   bundle,
   problemFilter,
@@ -25,8 +27,9 @@ export const ChallengesTab: React.FC<{
   onOpenProblem,
   onOpenSource,
   onProposeChallengeUpdate,
+  onAdminEditChallenge,
 }) => {
-  const { t, catLabel } = useLocale();
+  const { t, isZh, catLabel } = useLocale();
   const [catFilter, setCatFilter] = useState<'ALL' | CategoryCode>('ALL');
   const [kindFilter, setKindFilter] = useState<string>('ALL');
   const [query, setQuery] = useState('');
@@ -274,19 +277,30 @@ export const ChallengesTab: React.FC<{
                   <EditIcon size={12} />
                   <span>{t('challenges.claimUpdate', 'Claim / Update')}</span>
                 </button>
+                {onAdminEditChallenge && (
+                  <button
+                    type="button"
+                    className="ed-quick-edit-btn"
+                    onClick={() => onAdminEditChallenge(c.id)}
+                    title={`Edit ${c.id} in Admin CMS`}
+                  >
+                    <EditIcon size={11} />
+                    <span>{t('cms.quickEdit', 'Edit')}</span>
+                  </button>
+                )}
               </div>
             </div>
 
             <h3 style={{ fontSize: '15.5px', fontWeight: 600, lineHeight: 1.45 }}>
-              {c.title}
+              {pickLocalized(c.title, c.i18n?.zh?.title, isZh)}
             </h3>
 
             {c.first_milestone && (
-              <div className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
+              <div className="ed-small ed-muted ed-preline" style={{ lineHeight: 1.55 }}>
                 <strong style={{ color: 'var(--ed-ink)' }}>
                   {t('challenges.firstMilestone', 'First Milestone')}:
                 </strong>{' '}
-                {c.first_milestone}
+                {pickLocalized(c.first_milestone, c.i18n?.zh?.first_milestone, isZh)}
               </div>
             )}
 

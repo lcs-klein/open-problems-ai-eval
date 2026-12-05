@@ -10,8 +10,9 @@ import '@fontsource/inter/600.css';
 import '../../../packages/ui/src/styles.css';
 import { PublicApp } from './public/PublicApp';
 
-let adminModulePromise: Promise<{ default: React.ComponentType<{ onGoPublic: () => void }> }> | null =
-  null;
+let adminModulePromise: Promise<{
+  default: React.ComponentType<{ onGoPublic: (hash?: string) => void }>;
+}> | null = null;
 
 function loadAdminModule() {
   if (!adminModulePromise) {
@@ -31,11 +32,14 @@ type DocumentWithVT = Document & {
   startViewTransition?: (cb: () => void) => unknown;
 };
 
-export function navigatePath(nextPath: string): void {
-  if (window.location.pathname === nextPath) return;
+export function navigatePath(nextUrl: string): void {
+  const target = new URL(nextUrl, window.location.origin);
+  const current = `${window.location.pathname}${window.location.hash}`;
+  const dest = `${target.pathname}${target.hash}`;
+  if (current === dest) return;
 
   const commitNavigation = () => {
-    window.history.pushState(null, '', nextPath);
+    window.history.pushState(null, '', dest);
     window.scrollTo({ top: 0 });
     flushSync(() => {
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -78,14 +82,14 @@ const RootRouter: React.FC = () => {
           </div>
         }
       >
-        <AdminApp onGoPublic={() => navigatePath('/')} />
+        <AdminApp onGoPublic={(hash) => navigatePath(hash ? `/#${hash}` : '/')} />
       </Suspense>
     );
   }
 
   return (
     <PublicApp
-      onGoAdmin={() => navigatePath('/admin')}
+      onGoAdmin={(adminHash?: string) => navigatePath(adminHash ? `/admin#${adminHash}` : '/admin')}
       onPreloadAdmin={preloadAdminWorkbench}
     />
   );

@@ -17,6 +17,9 @@ import { checkRateLimit, getClientIp, getClientIpHash } from '../middleware/rate
 import { verifyTurnstileToken } from '../middleware/turnstile';
 import { generateId } from '../services/crypto';
 import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_PROJECT,
+  DEFAULT_TAXONOMY,
   loadTerminologyRules,
   mapChallenge,
   mapDecision,
@@ -24,12 +27,16 @@ import {
   mapPreviewOpenProblem,
   mapProposal,
   mapPublicOpenProblem,
+  mapReference,
   mapRelease,
+  normalizeSiteCopy,
+  normalizeSiteSettings,
   parseJson,
   type CollectiveDecisionRow,
   type OpenProblemRow,
   type PeerReviewRow,
   type ProposalRow,
+  type ReferenceRow,
   type ReleaseRow,
   type SpecificChallengeRow,
 } from '../services/mappers';
@@ -51,44 +58,20 @@ const VALID_PROPOSAL_TYPES = new Set<ProposalType>([
 ]);
 const VALID_STANCES = new Set<PeerReview['stance']>(['support', 'revise', 'object']);
 
-interface RefRow {
-  id: string;
-  title: string;
-  url: string | null;
-  type: string | null;
-  table2: number;
-  extraction_counts_json: string;
-}
-
-const DEFAULT_CATEGORIES: PublicBundle['categories'] = {
-  F: 'Foundations',
-  T: 'Testing & Elicitation',
-  V: 'Validity & Robustness',
-  D: 'Deployment & Drift',
-  L: 'Lifecycle & Reproducibility',
-  I: 'Institutions & Incentives',
-  P: 'Policy & Priorities',
-};
-
-const DEFAULT_TAXONOMY: PublicBundle['taxonomy'] = {
-  tier1_label: 'Fixed Categories',
-  tier2_label: 'Open Problems',
-  tier3_label: 'Specific Challenges',
-};
-
-const DEFAULT_PROJECT: PublicBundle['project'] = {
-  title: 'Open Problems in AI Evaluation',
-  subtitle: '',
-  manuscript: '',
-  manuscript_date: '',
-};
-
 publicRoutes.get('/bootstrap', async (c) => {
   const db = c.env.DB;
   const session = await resolveSessionUser(db, getCookie(c, SESSION_COOKIE_NAME));
 
-  // Unauthenticated visitors receive strictly limited server-side preview data (first 5 Open Problems only)
-  if (!session) {
+  // Resolve site_settings first so guest preview toggle & limit are admin-configurable
+  const settingsRow = await db
+    .prepare("SELECT value_json FROM agenda_meta WHERE key = 'site_settings'")
+    .first<{ value_json: string }>();
+  const siteSettings = normalizeSiteSettings(parseJson(settingsRow?.value_json, null));
+  const usePreviewMode = !session && siteSettings.guest_preview_enabled;
+
+  // Unauthenticated visitors receive strictly limited server-side preview data when guest preview gating is enabled
+  if (usePreviewMode) {
+    const previewLimit = siteSettings.guest_preview_limit;
     const [
       metaRes,
       previewProblemsRes,
@@ -102,7 +85,7 @@ publicRoutes.get('/bootstrap', async (c) => {
       currentRelRes,
     ] = await db.batch([
       db.prepare(
-        "SELECT key, value_json, updated_at FROM agenda_meta WHERE key IN ('schema_version', 'taxonomy', 'project', 'categories', 'current_version')"
+        "SELECT key, value_json, updated_at FROM agenda_meta WHERE key IN ('schema_version', 'taxonomy', 'project', 'categories', 'current_version', 'site_copy')"
       ),
       db
         .prepare(
@@ -115,7 +98,7 @@ publicRoutes.get('/bootstrap', async (c) => {
            ORDER BY sort_order ASC, id ASC
            LIMIT ?`
         )
-        .bind(PREVIEW_PROBLEM_LIMIT),
+        .bind(previewLimit),
       db.prepare("SELECT COUNT(*) AS cnt FROM open_problems WHERE status = 'active'"),
       db.prepare('SELECT COUNT(*) AS cnt FROM specific_challenges WHERE is_active = 1'),
       db.prepare('SELECT COUNT(*) AS cnt FROM public_references'),
@@ -163,6 +146,8 @@ publicRoutes.get('/bootstrap', async (c) => {
       schema_version: Number(metaMap.schema_version ?? 2),
       taxonomy: (metaMap.taxonomy as PublicBundle['taxonomy']) ?? DEFAULT_TAXONOMY,
       project: (metaMap.project as PublicBundle['project']) ?? DEFAULT_PROJECT,
+      site_settings: siteSettings,
+      site_copy: normalizeSiteCopy(metaMap.site_copy),
       categories: (metaMap.categories as PublicBundle['categories']) ?? DEFAULT_CATEGORIES,
       rubric: [],
       terminology_rules: [],
@@ -197,7 +182,7 @@ publicRoutes.get('/bootstrap', async (c) => {
       releases: [],
       updated_at: latestUpdate || new Date().toISOString(),
       access_level: 'preview',
-      preview_limit: PREVIEW_PROBLEM_LIMIT,
+      preview_limit: previewLimit,
       counts: {
         open_problems: totalProblems,
         specific_challenges: totalChallenges,
@@ -209,7 +194,7 @@ publicRoutes.get('/bootstrap', async (c) => {
     return c.json(response);
   }
 
-  // Authenticated users (user or admin) receive the full public agenda dataset
+  // Authenticated users (or all visitors when guest_preview_enabled is false) receive the full public agenda dataset
   const [
     metaRes,
     problemsRes,
@@ -239,7 +224,7 @@ publicRoutes.get('/bootstrap', async (c) => {
        ORDER BY sort_order ASC, id ASC`
     ),
     db.prepare(
-      `SELECT id, title, url, type, table2, extraction_counts_json
+      `SELECT id, title, url, type, table2, extraction_counts_json, extra_json, sort_order, updated_at
        FROM public_references
        ORDER BY sort_order ASC, id ASC`
     ),
@@ -299,15 +284,8 @@ publicRoutes.get('/bootstrap', async (c) => {
     return mapChallenge(r);
   });
 
-  const references: ReferenceItem[] = ((refsRes.results || []) as unknown as RefRow[]).map(
-    (r) => ({
-      id: r.id,
-      title: r.title,
-      url: r.url ?? undefined,
-      type: r.type ?? undefined,
-      table2: r.table2 === 1,
-      extraction_counts: parseJson<Record<string, number>>(r.extraction_counts_json, {}),
-    })
+  const references: ReferenceItem[] = ((refsRes.results || []) as unknown as ReferenceRow[]).map(
+    mapReference
   );
 
   const approvedProposals = ((proposalsRes.results || []) as unknown as ProposalRow[]).map(
@@ -332,6 +310,8 @@ publicRoutes.get('/bootstrap', async (c) => {
     schema_version: Number(metaMap.schema_version ?? 2),
     taxonomy: (metaMap.taxonomy as PublicBundle['taxonomy']) ?? DEFAULT_TAXONOMY,
     project: (metaMap.project as PublicBundle['project']) ?? DEFAULT_PROJECT,
+    site_settings: siteSettings,
+    site_copy: normalizeSiteCopy(metaMap.site_copy),
     categories: (metaMap.categories as PublicBundle['categories']) ?? DEFAULT_CATEGORIES,
     rubric: (metaMap.rubric as PublicBundle['rubric']) ?? [],
     terminology_rules: (metaMap.terminology_rules as PublicBundle['terminology_rules']) ?? [],

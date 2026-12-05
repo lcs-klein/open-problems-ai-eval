@@ -1,19 +1,25 @@
 import type {
+  AdminChallengeUpsertInput,
+  AdminProblemUpsertInput,
+  AdminReferenceRecord,
+  AdminReferenceUpsertInput,
+  AdminSiteConfigResponse,
+  AdminSiteConfigSection,
   AdminUserRecord,
   AuditLogEntry,
   AuthMeResponse,
   AuthUser,
-  CategoryCode,
-  GovernanceStatus,
   InternalCrosswalkResponse,
   InternalSourcesResponse,
   ModerationQueueResponse,
   NotificationsResponse,
+  OpenProblem,
   PeerReview,
   ProposalDraft,
   PublicBootstrapResponse,
   PublishProposalRequest,
   ReleaseRecord,
+  SpecificChallenge,
   StoredProposal,
   TerminologyAlert,
   UserRole,
@@ -163,38 +169,94 @@ export const adminApi = {
     requestJson<{ ok: boolean }>(`/api/admin/reviews/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  updateProblem: (
-    id: string,
-    body: {
-      title?: string;
-      description?: string;
-      category?: CategoryCode;
-      scores?: number[];
-      governance_status?: GovernanceStatus;
-      why_changed: string;
-      what_changed?: string;
-      status?: 'active' | 'retired';
-      allow_cjk?: boolean;
-    }
-  ) =>
+  getProblems: () => requestJson<{ problems: OpenProblem[] }>('/api/admin/problems'),
+  updateProblem: (id: string, body: AdminProblemUpsertInput) =>
     requestJson<{ ok: boolean; id: string; terminology_alerts: TerminologyAlert[] }>(
       `/api/admin/problems/${encodeURIComponent(id)}`,
       { method: 'PUT', body: JSON.stringify(body) }
     ),
-  createProblem: (body: {
-    id?: string;
-    title: string;
-    description: string;
-    category: CategoryCode;
-    scores: number[];
-    governance_status?: GovernanceStatus;
-    why_changed: string;
-    allow_cjk?: boolean;
-  }) =>
+  createProblem: (body: AdminProblemUpsertInput) =>
     requestJson<{ ok: boolean; id: string; terminology_alerts: TerminologyAlert[] }>(
       '/api/admin/problems',
       { method: 'POST', body: JSON.stringify(body) }
     ),
+  deleteProblem: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/admin/problems/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  reorderProblems: (ordered_ids: string[]) =>
+    requestJson<{ ok: boolean; count: number }>('/api/admin/problems/reorder', {
+      method: 'PUT',
+      body: JSON.stringify({ ordered_ids }),
+    }),
+  getChallenges: () => requestJson<{ challenges: SpecificChallenge[] }>('/api/admin/challenges'),
+  createChallenge: (body: AdminChallengeUpsertInput) =>
+    requestJson<{ ok: boolean; id: string }>('/api/admin/challenges', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateChallenge: (id: string, body: AdminChallengeUpsertInput) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/admin/challenges/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteChallenge: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/admin/challenges/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  reorderChallenges: (ordered_ids: string[]) =>
+    requestJson<{ ok: boolean; count: number }>('/api/admin/challenges/reorder', {
+      method: 'PUT',
+      body: JSON.stringify({ ordered_ids }),
+    }),
+  getReferences: () => requestJson<{ references: AdminReferenceRecord[] }>('/api/admin/references'),
+  createReference: (body: AdminReferenceUpsertInput) =>
+    requestJson<{ ok: boolean; id: string }>('/api/admin/references', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateReference: (id: string, body: AdminReferenceUpsertInput) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/admin/references/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteReference: (id: string, detach = false) =>
+    requestJson<{ ok: boolean; id: string; detached_problem_ids?: string[] }>(
+      `/api/admin/references/${encodeURIComponent(id)}${detach ? '?detach=true' : ''}`,
+      { method: 'DELETE' }
+    ),
+  reorderReferences: (ordered_ids: string[]) =>
+    requestJson<{ ok: boolean; count: number }>('/api/admin/references/reorder', {
+      method: 'PUT',
+      body: JSON.stringify({ ordered_ids }),
+    }),
+  getSiteConfig: () => requestJson<AdminSiteConfigResponse>('/api/admin/site-config'),
+  updateSiteConfig: (
+    section: AdminSiteConfigSection,
+    value: unknown,
+    options?: { reason?: string; recompute_alerts?: boolean }
+  ) =>
+    requestJson<{
+      ok: boolean;
+      section: AdminSiteConfigSection;
+      value: unknown;
+      recomputed_problems?: number;
+    }>(`/api/admin/site-config/${encodeURIComponent(section)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ value, ...options }),
+    }),
+  exportPublicBundle: async (): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch('/api/admin/export-bundle', { credentials: 'include' });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      throw new ApiError(String(data.error || `Export failed with HTTP ${res.status}`), res.status);
+    }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const match = cd.match(/filename="([^"]+)"/);
+    const filename =
+      match?.[1] || `opae-public-bundle-${new Date().toISOString().slice(0, 10)}.json`;
+    return { blob: await res.blob(), filename };
+  },
   getReleases: () => requestJson<{ releases: ReleaseRecord[] }>('/api/admin/releases'),
   createRelease: (body: { id: string; title: string; kind?: string; summary?: string }) =>
     requestJson<{ ok: boolean; id: string; problem_count: number }>('/api/admin/releases', {
@@ -202,10 +264,16 @@ export const adminApi = {
       body: JSON.stringify(body),
     }),
   rollbackRelease: (id: string, reason: string) =>
-    requestJson<{ ok: boolean; restored_release: string; problem_count: number }>(
-      `/api/admin/releases/${encodeURIComponent(id)}/rollback`,
-      { method: 'POST', body: JSON.stringify({ reason }) }
-    ),
+    requestJson<{
+      ok: boolean;
+      restored_release: string;
+      problem_count: number;
+      challenge_count?: number;
+      reference_count?: number;
+    }>(`/api/admin/releases/${encodeURIComponent(id)}/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
   getAuditLogs: (limit = 100, offset = 0) =>
     requestJson<{ total: number; logs: AuditLogEntry[] }>(
       `/api/admin/audit-logs?limit=${limit}&offset=${offset}`

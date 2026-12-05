@@ -6,7 +6,12 @@ import type {
   OpenProblem,
   PeerReview,
   ProposalType,
+  PublicBundle,
+  PublicTabId,
+  ReferenceItem,
   ReleaseRecord,
+  SiteCopyOverrides,
+  SiteSettings,
   SpecificChallenge,
   StoredPeerReview,
   StoredProposal,
@@ -14,6 +19,133 @@ import type {
   UserNotification,
 } from '@opae/core';
 import { generateId } from './crypto';
+
+export const ALL_PUBLIC_TABS: PublicTabId[] = [
+  'problems',
+  'challenges',
+  'sources',
+  'methods',
+  'governance',
+  'versions',
+];
+
+export const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  visible_tabs: ['problems', 'challenges', 'sources'],
+  guest_preview_enabled: true,
+  guest_preview_limit: 5,
+  external_links: {
+    research_agenda_url: 'https://ai-evaluation.org/research-agenda',
+    main_site_url: 'https://ai-evaluation.org/research-agenda',
+  },
+  announcement_banner: {
+    enabled: false,
+    text_en: '',
+    text_zh: '',
+    link_url: '',
+    link_label_en: '',
+    link_label_zh: '',
+  },
+};
+
+export const DEFAULT_CATEGORIES: PublicBundle['categories'] = {
+  F: 'Foundations',
+  T: 'Testing & Elicitation',
+  V: 'Validity & Robustness',
+  D: 'Deployment & Drift',
+  L: 'Lifecycle & Reproducibility',
+  I: 'Institutions & Incentives',
+  P: 'Policy & Priorities',
+};
+
+export const DEFAULT_TAXONOMY: PublicBundle['taxonomy'] = {
+  tier1_label: 'Fixed Categories',
+  tier2_label: 'Open Problems',
+  tier3_label: 'Specific Challenges',
+};
+
+export const DEFAULT_PROJECT: PublicBundle['project'] = {
+  title: 'Open Problems in AI Evaluation',
+  subtitle: '',
+  manuscript: '',
+  manuscript_date: '',
+};
+
+export function normalizeSiteSettings(raw: unknown): SiteSettings {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_SITE_SETTINGS,
+      visible_tabs: [...DEFAULT_SITE_SETTINGS.visible_tabs],
+      external_links: { ...DEFAULT_SITE_SETTINGS.external_links },
+      announcement_banner: { ...DEFAULT_SITE_SETTINGS.announcement_banner },
+    };
+  }
+  const obj = raw as Partial<SiteSettings>;
+  const rawTabs = Array.isArray(obj.visible_tabs)
+    ? obj.visible_tabs.filter((t): t is PublicTabId =>
+        ALL_PUBLIC_TABS.includes(t as PublicTabId)
+      )
+    : DEFAULT_SITE_SETTINGS.visible_tabs;
+  // Always keep 'problems' as a visible home tab
+  const visibleTabs: PublicTabId[] = rawTabs.includes('problems')
+    ? Array.from(new Set(rawTabs))
+    : ['problems', ...Array.from(new Set(rawTabs))];
+
+  const rawLimit = Number(obj.guest_preview_limit);
+  const previewLimit = Number.isFinite(rawLimit)
+    ? Math.max(0, Math.min(200, Math.round(rawLimit)))
+    : DEFAULT_SITE_SETTINGS.guest_preview_limit;
+
+  return {
+    visible_tabs: visibleTabs,
+    guest_preview_enabled:
+      typeof obj.guest_preview_enabled === 'boolean'
+        ? obj.guest_preview_enabled
+        : DEFAULT_SITE_SETTINGS.guest_preview_enabled,
+    guest_preview_limit: previewLimit,
+    external_links: {
+      research_agenda_url:
+        typeof obj.external_links?.research_agenda_url === 'string' &&
+        obj.external_links.research_agenda_url.trim()
+          ? obj.external_links.research_agenda_url.trim()
+          : DEFAULT_SITE_SETTINGS.external_links.research_agenda_url,
+      main_site_url:
+        typeof obj.external_links?.main_site_url === 'string' &&
+        obj.external_links.main_site_url.trim()
+          ? obj.external_links.main_site_url.trim()
+          : DEFAULT_SITE_SETTINGS.external_links.main_site_url,
+    },
+    announcement_banner: {
+      enabled: Boolean(obj.announcement_banner?.enabled),
+      text_en: typeof obj.announcement_banner?.text_en === 'string' ? obj.announcement_banner.text_en : '',
+      text_zh: typeof obj.announcement_banner?.text_zh === 'string' ? obj.announcement_banner.text_zh : '',
+      link_url: typeof obj.announcement_banner?.link_url === 'string' ? obj.announcement_banner.link_url : '',
+      link_label_en:
+        typeof obj.announcement_banner?.link_label_en === 'string'
+          ? obj.announcement_banner.link_label_en
+          : '',
+      link_label_zh:
+        typeof obj.announcement_banner?.link_label_zh === 'string'
+          ? obj.announcement_banner.link_label_zh
+          : '',
+    },
+  };
+}
+
+export function normalizeSiteCopy(raw: unknown): SiteCopyOverrides {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: SiteCopyOverrides = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k || !v || typeof v !== 'object') continue;
+    const entry = v as { en?: unknown; zh?: unknown };
+    const clean: { en?: string; zh?: string } = {};
+    if (typeof entry.en === 'string' && entry.en.trim() !== '') clean.en = entry.en;
+    if (typeof entry.zh === 'string' && entry.zh.trim() !== '') clean.zh = entry.zh;
+    if (clean.en !== undefined || clean.zh !== undefined) {
+      out[k] = clean;
+    }
+  }
+  return out;
+}
 
 export function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -164,7 +296,47 @@ export function mapChallenge(row: SpecificChallengeRow): SpecificChallenge {
     first_milestone: row.first_milestone ?? undefined,
     owners: parseJson<string[]>(row.owners_json, []),
     evidence: parseJson(row.evidence_json, []),
+    is_active: row.is_active === 1,
+    sort_order: row.sort_order,
+    updated_at: row.updated_at,
   } as SpecificChallenge;
+}
+
+export interface ReferenceRow {
+  id: string;
+  title: string;
+  url: string | null;
+  type: string | null;
+  table2: number;
+  extraction_counts_json: string;
+  extra_json?: string;
+  sort_order?: number;
+  updated_at?: string | null;
+}
+
+export function mapReference(row: ReferenceRow): ReferenceItem {
+  const extra = parseJson<Record<string, unknown>>(row.extra_json, {});
+  return {
+    ...extra,
+    id: row.id,
+    title: row.title,
+    url: row.url ?? undefined,
+    type: row.type ?? undefined,
+    table2: row.table2 === 1,
+    extraction_counts: parseJson<Record<string, number>>(row.extraction_counts_json, {}),
+    sort_order: row.sort_order,
+    updated_at: row.updated_at ?? undefined,
+  } as ReferenceItem;
+}
+
+export function mapAdminOpenProblem(row: OpenProblemRow): OpenProblem {
+  const base = mapPublicOpenProblem(row);
+  return {
+    ...base,
+    status: row.status,
+    sort_order: row.sort_order,
+    updated_at: row.updated_at,
+  };
 }
 
 export interface ProposalRow {

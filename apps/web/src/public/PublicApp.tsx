@@ -1,14 +1,16 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuthUser,
   PublicBootstrapResponse,
   PublicBundle,
+  PublicTabId,
   ReleaseRecord,
   StoredProposal,
 } from '@opae/core';
 import {
   ArrowUpRightIcon,
   ChevronDownIcon,
+  EditIcon,
   EditorialMark,
   LanguageToggle,
   LocaleProvider,
@@ -36,7 +38,7 @@ import {
 } from './OnlineProposalDrawer';
 import { PublicVersionsTab } from './PublicVersionsTab';
 
-type TabId = 'problems' | 'challenges' | 'sources' | 'methods' | 'versions' | 'governance';
+type TabId = PublicTabId;
 
 const VALID_TABS: TabId[] = [
   'problems',
@@ -47,17 +49,9 @@ const VALID_TABS: TabId[] = [
   'versions',
 ];
 
-/**
- * Temporarily hidden secondary navigation tabs on the live public platform.
- * Remove an ID (or clear the set) to re-enable its nav link, route, and entry points.
- */
-const HIDDEN_NAV_TABS: ReadonlySet<TabId> = new Set<TabId>([
-  'methods',
-  'governance',
-  'versions',
-]);
+const DEFAULT_VISIBLE_TABS: TabId[] = ['problems', 'challenges', 'sources'];
 
-function parseHash(): {
+function parseHash(visibleTabs?: ReadonlySet<TabId>): {
   tab: TabId;
   itemId?: string;
   problemFilter?: string;
@@ -72,7 +66,7 @@ function parseHash(): {
     : rawTab === 'participate'
       ? 'governance'
       : 'problems';
-  if (HIDDEN_NAV_TABS.has(resolvedTab)) {
+  if (visibleTabs && !visibleTabs.has(resolvedTab)) {
     return { tab: 'problems', redirectedFromHidden: true };
   }
   const params = new URLSearchParams(queryPart || '');
@@ -84,10 +78,10 @@ function parseHash(): {
 }
 
 const PublicAppShell: React.FC<{
-  onGoAdmin: () => void;
+  onGoAdmin: (adminHash?: string) => void;
   onPreloadAdmin?: () => void;
 }> = ({ onGoAdmin, onPreloadAdmin }) => {
-  const { t, isZh } = useLocale();
+  const { t, isZh, setOverrides } = useLocale();
   const initialRoute = parseHash();
 
   const [bundle, setBundle] = useState<PublicBundle | null>(null);
@@ -138,8 +132,19 @@ const PublicAppShell: React.FC<{
     }
   }, [tab]);
 
+  const visibleTabsSet = useMemo<ReadonlySet<TabId>>(() => {
+    const configured = bundle?.site_settings?.visible_tabs;
+    const list = configured && configured.length > 0 ? configured : DEFAULT_VISIBLE_TABS;
+    return new Set<TabId>(['problems', ...list]);
+  }, [bundle?.site_settings?.visible_tabs]);
+
+  useEffect(() => {
+    setOverrides(bundle?.site_copy);
+  }, [bundle?.site_copy, setOverrides]);
+
   const isAuthenticated = Boolean(currentUser);
-  const isPreviewLocked = !isAuthenticated || accessLevel === 'preview';
+  const isAdmin = currentUser?.role === 'admin';
+  const isPreviewLocked = accessLevel === 'preview';
 
   const openAuthPrompt = useCallback((message: string | null = null, mode: 'login' | 'register' = 'login') => {
     setAuthPrompt(message);
@@ -224,9 +229,15 @@ const PublicAppShell: React.FC<{
     }
   }, [openAuthPrompt, t]);
 
-  // Enforce gating on initial direct deep links (e.g. #problems/C.F1a or #challenges) when unauthenticated
+  // Enforce gating on initial direct deep links (e.g. #problems/C.F1a or #challenges) when preview-locked
   useEffect(() => {
-    if (!authChecked || isAuthenticated) return;
+    if (!authChecked || !bundle) return;
+    if (!visibleTabsSet.has(tab)) {
+      setTab('problems');
+      window.history.replaceState(null, '', '#problems');
+      return;
+    }
+    if (!isPreviewLocked) return;
     if (tab !== 'problems') {
       setTab('problems');
       window.history.replaceState(null, '', '#problems');
@@ -240,7 +251,7 @@ const PublicAppShell: React.FC<{
         t('auth.promptProblemDetail', 'Please sign in to inspect full Open Problem details.')
       );
     }
-  }, [authChecked, isAuthenticated, tab, focusedProblemId, openAuthPrompt, t]);
+  }, [authChecked, bundle, isPreviewLocked, visibleTabsSet, tab, focusedProblemId, openAuthPrompt, t]);
 
   // Refresh unread badge when returning focus to the browser tab
   useEffect(() => {
@@ -277,23 +288,16 @@ const PublicAppShell: React.FC<{
     }
   }, []);
 
-  // Normalize initial hash if it pointed to a temporarily hidden tab
-  useEffect(() => {
-    if (initialRoute.redirectedFromHidden) {
-      window.history.replaceState(null, '', '#problems');
-    }
-  }, [initialRoute.redirectedFromHidden]);
-
   useEffect(() => {
     const onHashChange = () => {
-      const parsed = parseHash();
+      const parsed = parseHash(visibleTabsSet);
       if (parsed.redirectedFromHidden) {
         setTab('problems');
         setFocusedProblemId('');
         window.history.replaceState(null, '', '#problems');
         return;
       }
-      if (!isAuthenticated && (parsed.tab !== 'problems' || parsed.itemId)) {
+      if (isPreviewLocked && (parsed.tab !== 'problems' || parsed.itemId)) {
         setTab('problems');
         setFocusedProblemId('');
         openAuthPrompt(
@@ -308,7 +312,7 @@ const PublicAppShell: React.FC<{
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [isAuthenticated, openAuthPrompt, t]);
+  }, [isPreviewLocked, visibleTabsSet, openAuthPrompt, t]);
 
   const handleAuthSuccess = async (user: AuthUser, isNewRegistration: boolean) => {
     setAuthModalOpen(false);
@@ -441,12 +445,12 @@ const PublicAppShell: React.FC<{
   };
 
   const navigateTab = (next: TabId, label?: string) => {
-    if (HIDDEN_NAV_TABS.has(next)) {
+    if (!visibleTabsSet.has(next)) {
       setTab('problems');
       syncHash('problems');
       return;
     }
-    if (!isAuthenticated && next !== 'problems') {
+    if (isPreviewLocked && next !== 'problems') {
       openAuthPrompt(
         t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
           tab: label || next,
@@ -476,7 +480,7 @@ const PublicAppShell: React.FC<{
   };
 
   const handleOpenProblem = (problemId: string) => {
-    if (!isAuthenticated) {
+    if (isPreviewLocked) {
       openAuthPrompt(
         t('auth.promptProblemDetail', 'Please sign in to inspect full Open Problem details.')
       );
@@ -492,7 +496,8 @@ const PublicAppShell: React.FC<{
   };
 
   const handleJumpToChallenge = (problemId: string) => {
-    if (!isAuthenticated) {
+    if (!visibleTabsSet.has('challenges')) return;
+    if (isPreviewLocked) {
       openAuthPrompt(
         t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
           tab: t('nav.challenges', 'Challenges'),
@@ -508,7 +513,8 @@ const PublicAppShell: React.FC<{
   };
 
   const handleOpenSource = (sourceId: string) => {
-    if (!isAuthenticated) {
+    if (!visibleTabsSet.has('sources')) return;
+    if (isPreviewLocked) {
       openAuthPrompt(
         t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
           tab: t('nav.sources', 'Sources'),
@@ -538,10 +544,10 @@ const PublicAppShell: React.FC<{
   };
 
   const handleOpenReviewFor = (problemId: string) => {
-    if (HIDDEN_NAV_TABS.has('governance')) {
+    if (!visibleTabsSet.has('governance')) {
       return;
     }
-    if (!isAuthenticated) {
+    if (isPreviewLocked) {
       openAuthPrompt(
         t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
           tab: t('nav.governance', 'Governance'),
@@ -597,7 +603,31 @@ const PublicAppShell: React.FC<{
       count: totalReleases > 0 ? totalReleases : undefined,
     },
   ];
-  const navItems = allNavItems.filter((item) => !HIDDEN_NAV_TABS.has(item.id));
+  const navItems = allNavItems.filter((item) => visibleTabsSet.has(item.id));
+
+  const researchAgendaUrl =
+    bundle.site_settings?.external_links?.research_agenda_url ||
+    'https://ai-evaluation.org/research-agenda';
+  const mainSiteUrl =
+    bundle.site_settings?.external_links?.main_site_url ||
+    'https://ai-evaluation.org/research-agenda';
+  const banner = bundle.site_settings?.announcement_banner;
+  const bannerText = isZh
+    ? banner?.text_zh?.trim() || banner?.text_en?.trim() || ''
+    : banner?.text_en?.trim() || banner?.text_zh?.trim() || '';
+  const bannerLinkLabel = isZh
+    ? banner?.link_label_zh?.trim() ||
+      banner?.link_label_en?.trim() ||
+      t('banner.learnMore', 'Learn more')
+    : banner?.link_label_en?.trim() || banner?.link_label_zh?.trim() || 'Learn more';
+
+  const heroTitleText = isZh
+    ? bundle.site_copy?.['hero.title']?.zh?.trim() ||
+      bundle.project.i18n?.zh?.title?.trim() ||
+      t('hero.title', 'Open Problems in AI Evaluation')
+    : bundle.site_copy?.['hero.title']?.en?.trim() ||
+      bundle.project.title ||
+      'Open Problems in AI Evaluation';
 
   const userInitial = (currentUser?.display_name || currentUser?.email || 'U')
     .trim()
@@ -606,6 +636,26 @@ const PublicAppShell: React.FC<{
 
   return (
     <div className="ed-shell">
+      {banner?.enabled && bannerText && (
+        <div className="ed-announce-bar" role="status">
+          <span>{bannerText}</span>
+          {banner.link_url && (
+            <a href={banner.link_url} target="_blank" rel="noopener noreferrer">
+              {bannerLinkLabel} ↗
+            </a>
+          )}
+          {isAdmin && (
+            <button
+              type="button"
+              className="ed-quick-edit-btn"
+              onClick={() => onGoAdmin('cms/site')}
+            >
+              <EditIcon size={11} />
+              <span>{t('cms.editBanner', 'Edit Banner')}</span>
+            </button>
+          )}
+        </div>
+      )}
       <header className="ed-topbar">
         <div className="ed-topbar-inner is-minimal">
           <button
@@ -638,7 +688,7 @@ const PublicAppShell: React.FC<{
               activeKey={tab}
             >
               {navItems.map((item) => {
-                const lockedTab = !isAuthenticated && item.id !== 'problems';
+                const lockedTab = isPreviewLocked && item.id !== 'problems';
                 return (
                   <button
                     key={item.id}
@@ -667,7 +717,7 @@ const PublicAppShell: React.FC<{
               <button
                 type="button"
                 className="ed-btn is-ghost is-sm ed-topbar-editorial"
-                onClick={onGoAdmin}
+                onClick={() => onGoAdmin()}
                 onMouseEnter={onPreloadAdmin}
                 onFocus={onPreloadAdmin}
                 title={t('auth.adminWorkbench', 'Admin Workbench')}
@@ -841,25 +891,34 @@ const PublicAppShell: React.FC<{
                   )}
                   <span className="ed-mono">{bundle.participation.current_version}</span>
                 </span>
-                <span className="ed-hero-meta-date ed-mono">
-                  {totalOpenProblems} {t('nav.problems', 'Open Problems')}
+                <span className="ed-inline" style={{ gap: '10px' }}>
+                  <span className="ed-hero-meta-date ed-mono">
+                    {totalOpenProblems} {t('nav.problems', 'Open Problems')}
+                  </span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="ed-quick-edit-btn"
+                      onClick={() => onGoAdmin('cms/site')}
+                      title="Edit Hero copy & visibility switches in Admin CMS"
+                    >
+                      <EditIcon size={11} />
+                      <span>{t('cms.editPageCopy', 'Edit Page Copy')}</span>
+                    </button>
+                  )}
                 </span>
               </div>
 
               <div className="ed-hero-grid">
                 <div className="ed-hero-copy">
-                  <h1 className="ed-hero-title">
-                    {isZh
-                      ? t('hero.title', 'Open Problems in AI Evaluation')
-                      : bundle.project.title || 'Open Problems in AI Evaluation'}
-                  </h1>
+                  <h1 className="ed-hero-title">{heroTitleText}</h1>
                   <p className="ed-hero-subtitle">
                     {t(
                       'hero.italicSub',
                       'A Participatory Research Agenda for AI Evaluation'
                     )}
                   </p>
-                  <p className="ed-hero-lead">
+                  <p className="ed-hero-lead ed-preline">
                     {t(
                       'hero.lead',
                       'A researcher-maintained catalog of open problems and specific challenges in AI evaluation, anchored to the companion paper with human-reviewed community revisions.'
@@ -878,7 +937,7 @@ const PublicAppShell: React.FC<{
                     <span>{t('hero.submitProposal', 'Submit a proposal')}</span>
                   </button>
                   <a
-                    href="https://ai-evaluation.org/research-agenda"
+                    href={researchAgendaUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="ed-hero-pill is-outline"
@@ -911,9 +970,21 @@ const PublicAppShell: React.FC<{
                     {compactHeadings[tab !== 'problems' ? tab : lastCompactTab].subtitle}
                   </p>
                 </div>
-                <span className="ed-hero-meta-date ed-mono">
-                  {bundle.participation.current_version}
-                </span>
+                <div className="ed-inline" style={{ gap: '10px' }}>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="ed-quick-edit-btn"
+                      onClick={() => onGoAdmin('cms/site')}
+                    >
+                      <EditIcon size={11} />
+                      <span>{t('cms.editHeading', 'Edit Heading')}</span>
+                    </button>
+                  )}
+                  <span className="ed-hero-meta-date ed-mono">
+                    {bundle.participation.current_version}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -944,15 +1015,18 @@ const PublicAppShell: React.FC<{
               onJumpToChallenge={handleJumpToChallenge}
               onOpenSource={handleOpenSource}
               onPropose={handleOpenProposal}
-              onOpenReview={HIDDEN_NAV_TABS.has('governance') ? undefined : handleOpenReviewFor}
+              onOpenReview={visibleTabsSet.has('governance') ? handleOpenReviewFor : undefined}
               onNotify={setToast}
               isPreviewLocked={isPreviewLocked}
               totalProblemsCount={totalOpenProblems}
               onRequireAuth={(reason) => openAuthPrompt(reason ?? null, 'login')}
               suspendDetailModal={drawerOpen}
+              onAdminEditProblem={
+                isAdmin ? (pid) => onGoAdmin(`cms/problems/${encodeURIComponent(pid)}`) : undefined
+              }
             />
           )}
-          {tab === 'challenges' && isAuthenticated && (
+          {tab === 'challenges' && !isPreviewLocked && visibleTabsSet.has('challenges') && (
             <ChallengesTab
               bundle={bundle}
               problemFilter={challengeProblemFilter}
@@ -963,34 +1037,40 @@ const PublicAppShell: React.FC<{
               onOpenProblem={handleOpenProblem}
               onOpenSource={handleOpenSource}
               onProposeChallengeUpdate={handleOpenProposal}
+              onAdminEditChallenge={
+                isAdmin ? (cid) => onGoAdmin(`cms/challenges/${encodeURIComponent(cid)}`) : undefined
+              }
             />
           )}
-          {tab === 'sources' && isAuthenticated && (
+          {tab === 'sources' && !isPreviewLocked && visibleTabsSet.has('sources') && (
             <SourcesTab
               bundle={bundle}
               highlightedSourceId={focusedSourceId}
               onClearHighlight={() => setFocusedSourceId('')}
               onOpenProblem={handleOpenProblem}
+              onAdminEditSource={
+                isAdmin ? (rid) => onGoAdmin(`cms/sources/${encodeURIComponent(rid)}`) : undefined
+              }
             />
           )}
-          {tab === 'methods' && isAuthenticated && !HIDDEN_NAV_TABS.has('methods') && (
+          {tab === 'methods' && !isPreviewLocked && visibleTabsSet.has('methods') && (
             <MethodsAuditTab bundle={bundle} onNotify={setToast} />
           )}
-          {tab === 'versions' && isAuthenticated && !HIDDEN_NAV_TABS.has('versions') && (
+          {tab === 'versions' && !isPreviewLocked && visibleTabsSet.has('versions') && (
             <PublicVersionsTab
               bundle={bundle}
               releases={releases}
               onOpenProblem={handleOpenProblem}
             />
           )}
-          {tab === 'governance' && isAuthenticated && !HIDDEN_NAV_TABS.has('governance') && (
+          {tab === 'governance' && !isPreviewLocked && visibleTabsSet.has('governance') && (
             <OnlineGovernanceTab
               bundle={bundle}
               currentUser={currentUser}
               initialTargetId={reviewTargetId}
               onNewProposal={() => handleOpenProposal(null)}
               onOpenProblem={handleOpenProblem}
-              onGoAdmin={onGoAdmin}
+              onGoAdmin={() => onGoAdmin()}
               onNotify={setToast}
             />
           )}
@@ -1053,7 +1133,7 @@ const PublicAppShell: React.FC<{
         </span>
         <div className="ed-inline" style={{ gap: '14px', flexWrap: 'wrap' }}>
           <a
-            href="https://ai-evaluation.org/research-agenda"
+            href={mainSiteUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="ed-inline"
@@ -1063,7 +1143,7 @@ const PublicAppShell: React.FC<{
             <ArrowUpRightIcon size={12} />
           </a>
           {currentUser?.role === 'admin' && (
-            <button type="button" className="ed-btn is-ghost is-sm" onClick={onGoAdmin}>
+            <button type="button" className="ed-btn is-ghost is-sm" onClick={() => onGoAdmin()}>
               {t('auth.adminWorkbench', 'Admin Workbench')}
             </button>
           )}
@@ -1077,7 +1157,7 @@ const PublicAppShell: React.FC<{
 };
 
 export const PublicApp: React.FC<{
-  onGoAdmin: () => void;
+  onGoAdmin: (adminHash?: string) => void;
   onPreloadAdmin?: () => void;
 }> = ({ onGoAdmin, onPreloadAdmin }) => (
   <LocaleProvider>

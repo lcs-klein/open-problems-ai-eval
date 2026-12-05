@@ -1,12 +1,8 @@
 import { Hono } from 'hono';
 import {
-  checkPublicSafe,
-  checkTerminology,
   type AdminUserRecord,
   type AuditLogEntry,
   type AuthProvider,
-  type CategoryCode,
-  type GovernanceStatus,
   type ModerationQueueResponse,
   type NotificationKind,
   type PublishProposalRequest,
@@ -22,10 +18,8 @@ import {
   mapDecision,
   mapPeerReview,
   mapProposal,
-  mapPublicOpenProblem,
   mapRelease,
   type CollectiveDecisionRow,
-  type OpenProblemRow,
   type PeerReviewRow,
   type ProposalRow,
   type ReleaseRow,
@@ -35,12 +29,17 @@ import {
   extractSnapshotProblems,
   PublishError,
   publishProposalTransaction,
+  SNAPSHOT_META_KEYS,
 } from '../services/publish';
+import { adminCmsRoutes } from './adminCms';
 
 export const adminRoutes = new Hono<AppEnv>();
 
 // Strictly ALL /api/admin/* endpoints require an authenticated ADMIN session
 adminRoutes.use('*', requireAuth, requireAdmin);
+
+// Mount full-site CMS routes (Problems full CRUD, Challenges CRUD, References CRUD, Site Config/Copy, Bundle Export)
+adminRoutes.route('/', adminCmsRoutes);
 
 // --- 1. Moderation Queue ---
 adminRoutes.get('/queue', async (c) => {
@@ -334,194 +333,7 @@ adminRoutes.delete('/reviews/:id', requireAdmin, async (c) => {
   return c.json({ ok: true });
 });
 
-// --- 2. Direct Open Problem Editorial Editing (Rubric Editor / Crosswalk) ---
-adminRoutes.put('/problems/:id', async (c) => {
-  const user = c.get('user')!;
-  const id = c.req.param('id');
-  const body = (await c.req.json().catch(() => null)) as {
-    title?: string;
-    description?: string;
-    category?: CategoryCode;
-    scores?: number[];
-    governance_status?: GovernanceStatus;
-    why_changed?: string;
-    what_changed?: string;
-    status?: 'active' | 'retired';
-    allow_cjk?: boolean;
-  } | null;
-
-  if (!body || !body.why_changed?.trim()) {
-    return c.json({ error: 'Normative justification (why_changed) is required.' }, 400);
-  }
-
-  const existingRow = await c.env.DB.prepare('SELECT * FROM open_problems WHERE id = ?')
-    .bind(id)
-    .first<OpenProblemRow>();
-  if (!existingRow) return c.json({ error: `Open Problem ${id} not found.` }, 404);
-
-  const before = mapPublicOpenProblem(existingRow);
-  const title = (body.title ?? before.title).trim();
-  const description = (body.description ?? before.description).trim();
-  const category = (body.category ?? before.category) as CategoryCode;
-  const scores =
-    Array.isArray(body.scores) && body.scores.length === 5
-      ? body.scores.map((n) => Math.max(0, Math.min(4, Math.round(Number(n) || 0))))
-      : before.scores;
-  const nextStatus = body.status ?? existingRow.status;
-
-  const safety = checkPublicSafe({ title, description, why_changed: body.why_changed }, { strictCjk: !body.allow_cjk });
-  if (!safety.passed) {
-    return c.json({ error: safety.hardViolations[0], warnings: safety.hardViolations }, 400);
-  }
-
-  const rules = await loadTerminologyRules(c.env.DB);
-  const alerts = checkTerminology(`${title} ${description}`, rules);
-  const now = new Date().toISOString();
-  const nextLineage = {
-    ...before.lineage,
-    what_changed: (body.what_changed || before.lineage.what_changed || `Edited ${id} in internal workbench.`).trim(),
-    why_changed: body.why_changed.trim(),
-    justification_status: 'documented' as const,
-  };
-  const nextGov = {
-    status: body.governance_status ?? before.governance.status,
-    moderator_signoff: {
-      moderator_name: user.display_name,
-      decision_date: now.slice(0, 10),
-      notes: body.why_changed.trim(),
-    },
-  };
-
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `UPDATE open_problems
-       SET category = ?, title = ?, description = ?, scores_json = ?,
-           status = ?, lineage_json = ?, governance_json = ?,
-           terminology_alerts_json = ?, updated_at = ?, updated_by = ?
-       WHERE id = ?`
-    ).bind(
-      category,
-      title,
-      description,
-      JSON.stringify(scores),
-      nextStatus,
-      JSON.stringify(nextLineage),
-      JSON.stringify(nextGov),
-      JSON.stringify(alerts),
-      now,
-      user.id,
-      id
-    ),
-    buildAuditInsert(c.env.DB, {
-      actor: user,
-      action: 'problem.edit',
-      entityType: 'open_problem',
-      entityId: id,
-      before: { title: before.title, category: before.category, scores: before.scores, status: existingRow.status },
-      after: { title, category, scores, status: nextStatus },
-      reason: body.why_changed.trim(),
-    }),
-  ]);
-
-  return c.json({ ok: true, id, terminology_alerts: alerts });
-});
-
-adminRoutes.post('/problems', async (c) => {
-  const user = c.get('user')!;
-  const body = (await c.req.json().catch(() => null)) as {
-    id?: string;
-    title?: string;
-    description?: string;
-    category?: CategoryCode;
-    scores?: number[];
-    governance_status?: GovernanceStatus;
-    why_changed?: string;
-    allow_cjk?: boolean;
-  } | null;
-
-  if (!body || !body.title?.trim() || !body.description?.trim() || !body.why_changed?.trim()) {
-    return c.json({ error: 'title, description, and why_changed are required.' }, 400);
-  }
-
-  const category = (body.category || 'F') as CategoryCode;
-  const id = (body.id || `H.${category}${Date.now().toString(36).slice(-3).toUpperCase()}`).trim();
-  const dup = await c.env.DB.prepare('SELECT id FROM open_problems WHERE id = ?').bind(id).first();
-  if (dup) return c.json({ error: `Open Problem ID "${id}" already exists.` }, 409);
-
-  const safety = checkPublicSafe(
-    { title: body.title, description: body.description, why_changed: body.why_changed },
-    { strictCjk: !body.allow_cjk }
-  );
-  if (!safety.passed) {
-    return c.json({ error: safety.hardViolations[0], warnings: safety.hardViolations }, 400);
-  }
-
-  const scores =
-    Array.isArray(body.scores) && body.scores.length === 5
-      ? body.scores.map((n) => Math.max(0, Math.min(4, Math.round(Number(n) || 0))))
-      : [3, 3, 3, 3, 3];
-  const rules = await loadTerminologyRules(c.env.DB);
-  const alerts = checkTerminology(`${body.title} ${body.description}`, rules);
-  const now = new Date().toISOString();
-  const sortRow = await c.env.DB.prepare(
-    'SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM open_problems'
-  ).first<{ next_order: number }>();
-
-  const lineage = {
-    type: 'new',
-    predecessors: [],
-    what_changed: `Added new human-authored Open Problem ${id}.`,
-    why_changed: body.why_changed.trim(),
-    justification_status: 'documented',
-  };
-  const provenance = {
-    author_type: 'human',
-    proposer_name: user.display_name,
-    known_ai_role: 'None (human authored)',
-  };
-  const governance = {
-    status: body.governance_status ?? 'moderator_approved',
-    moderator_signoff: {
-      moderator_name: user.display_name,
-      decision_date: now.slice(0, 10),
-      notes: body.why_changed.trim(),
-    },
-  };
-
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `INSERT INTO open_problems (
-        id, category, title, description, scores_json, paper_section_id,
-        manuscript_alignment, status, lineage_json, provenance_json,
-        governance_json, terminology_alerts_json, public_extra_json,
-        internal_extra_json, sort_order, updated_at, updated_by
-      ) VALUES (?, ?, ?, ?, ?, 'NEW_HUMAN_PROPOSAL', 'new_proposal', 'active', ?, ?, ?, ?, '{}', '{}', ?, ?, ?)`
-    ).bind(
-      id,
-      category,
-      body.title.trim(),
-      body.description.trim(),
-      JSON.stringify(scores),
-      JSON.stringify(lineage),
-      JSON.stringify(provenance),
-      JSON.stringify(governance),
-      JSON.stringify(alerts),
-      Number(sortRow?.next_order ?? 100),
-      now,
-      user.id
-    ),
-    buildAuditInsert(c.env.DB, {
-      actor: user,
-      action: 'problem.create',
-      entityType: 'open_problem',
-      entityId: id,
-      after: { id, category, title: body.title.trim(), scores },
-      reason: body.why_changed.trim(),
-    }),
-  ]);
-
-  return c.json({ ok: true, id, terminology_alerts: alerts }, 201);
-});
+// --- 2. Direct Open Problem / Challenge / Reference / Site Config CMS mounted via adminCmsRoutes ---
 
 // --- 3. Manual Version Releases & Admin Rollback ---
 adminRoutes.get('/releases', async (c) => {
@@ -638,6 +450,9 @@ adminRoutes.post('/releases/:id/rollback', requireAdmin, async (c) => {
     'provenance',
     'governance',
     'terminology_alerts',
+    'status',
+    'sort_order',
+    'updated_at',
   ]);
 
   parsed.open_problems.forEach((p, idx) => {
@@ -689,6 +504,123 @@ adminRoutes.post('/releases/:id/rollback', requireAdmin, async (c) => {
     );
   });
 
+  // Restore Specific Challenges if included in snapshot
+  if (Array.isArray(parsed.specific_challenges)) {
+    const CHAL_CORE = new Set([
+      'id',
+      'title',
+      'kind',
+      'problem_ids',
+      'status',
+      'tractability',
+      'first_milestone',
+      'owners',
+      'evidence',
+      'is_active',
+      'sort_order',
+      'updated_at',
+    ]);
+    stmts.push(
+      c.env.DB.prepare('UPDATE specific_challenges SET is_active = 0, updated_at = ?, updated_by = ?').bind(
+        now,
+        user.id
+      )
+    );
+    parsed.specific_challenges.forEach((ch, idx) => {
+      const extra: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(ch)) {
+        if (!CHAL_CORE.has(k)) extra[k] = v;
+      }
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT INTO specific_challenges (
+            id, title, kind, problem_ids_json, status, tractability, first_milestone,
+            owners_json, evidence_json, extra_json, is_active, sort_order, updated_at, updated_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            kind = excluded.kind,
+            problem_ids_json = excluded.problem_ids_json,
+            status = excluded.status,
+            tractability = excluded.tractability,
+            first_milestone = excluded.first_milestone,
+            owners_json = excluded.owners_json,
+            evidence_json = excluded.evidence_json,
+            extra_json = excluded.extra_json,
+            is_active = 1,
+            sort_order = excluded.sort_order,
+            updated_at = excluded.updated_at,
+            updated_by = excluded.updated_by`
+        ).bind(
+          ch.id,
+          ch.title,
+          ch.kind ?? 'Challenge',
+          JSON.stringify(ch.problem_ids ?? []),
+          ch.status ?? null,
+          ch.tractability ?? null,
+          ch.first_milestone ?? null,
+          JSON.stringify(ch.owners ?? []),
+          JSON.stringify(ch.evidence ?? []),
+          JSON.stringify(extra),
+          idx,
+          now,
+          user.id
+        )
+      );
+    });
+  }
+
+  // Restore Literature References if included in snapshot
+  if (Array.isArray(parsed.references)) {
+    const REF_CORE = new Set([
+      'id',
+      'title',
+      'url',
+      'type',
+      'table2',
+      'extraction_counts',
+      'sort_order',
+      'updated_at',
+    ]);
+    stmts.push(c.env.DB.prepare('DELETE FROM public_references'));
+    parsed.references.forEach((ref, idx) => {
+      const extra: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(ref)) {
+        if (!REF_CORE.has(k)) extra[k] = v;
+      }
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT INTO public_references (
+            id, title, url, type, table2, extraction_counts_json, extra_json, sort_order, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          ref.id,
+          ref.title,
+          ref.url ?? null,
+          ref.type ?? null,
+          ref.table2 ? 1 : 0,
+          JSON.stringify(ref.extraction_counts ?? {}),
+          JSON.stringify(extra),
+          idx,
+          now
+        )
+      );
+    });
+  }
+
+  // Restore agenda_meta (project, taxonomy, rubric, terminology_rules, reproduce_packages, site_settings, site_copy)
+  if (parsed.meta) {
+    for (const metaKey of SNAPSHOT_META_KEYS) {
+      if (parsed.meta[metaKey] !== undefined) {
+        stmts.push(
+          c.env.DB.prepare(
+            'INSERT OR REPLACE INTO agenda_meta (key, value_json, updated_at) VALUES (?, ?, ?)'
+          ).bind(metaKey, JSON.stringify(parsed.meta[metaKey]), now)
+        );
+      }
+    }
+  }
+
   stmts.push(
     c.env.DB.prepare('UPDATE agenda_releases SET is_current = CASE WHEN id = ? THEN 1 ELSE 0 END').bind(relId),
     c.env.DB.prepare(
@@ -699,13 +631,24 @@ adminRoutes.post('/releases/:id/rollback', requireAdmin, async (c) => {
       action: 'release.rollback',
       entityType: 'release',
       entityId: relId,
-      after: { restored_problem_count: parsed.open_problems.length },
+      after: {
+        restored_problem_count: parsed.open_problems.length,
+        restored_challenge_count: parsed.specific_challenges?.length,
+        restored_reference_count: parsed.references?.length,
+        restored_meta_keys: parsed.meta ? Object.keys(parsed.meta) : [],
+      },
       reason: (body?.reason || `Rolled back to ${relId}`).trim(),
     })
   );
 
   await c.env.DB.batch(stmts);
-  return c.json({ ok: true, restored_release: relId, problem_count: parsed.open_problems.length });
+  return c.json({
+    ok: true,
+    restored_release: relId,
+    problem_count: parsed.open_problems.length,
+    challenge_count: parsed.specific_challenges?.length ?? 0,
+    reference_count: parsed.references?.length ?? 0,
+  });
 });
 
 // --- 4. Audit Log ---

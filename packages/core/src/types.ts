@@ -59,12 +59,23 @@ export interface ProblemDetailedAnalysis {
   outlook: string;
 }
 
+export interface OpenProblemZhOverride {
+  title?: string;
+  description?: string;
+  detailed_analysis?: Partial<ProblemDetailedAnalysis>;
+  research_targets?: string[];
+  stakeholders?: string[];
+}
+
 export interface OpenProblem {
   id: string;
   category: CategoryCode;
   title: string;
   description: string;
   detailed_analysis?: ProblemDetailedAnalysis;
+  i18n?: {
+    zh?: OpenProblemZhOverride;
+  };
   confidence?: string;
   scores: number[];
   parents?: string[];
@@ -72,6 +83,9 @@ export interface OpenProblem {
   rationales?: string[];
   paper_section_id: string;
   manuscript_alignment: 'aligned' | 'restructured' | 'new_proposal';
+  status?: 'active' | 'retired';
+  sort_order?: number;
+  updated_at?: string;
   lineage: ProblemLineage;
   provenance: ProvenanceInfo;
   governance: GovernanceInfo;
@@ -87,6 +101,11 @@ export interface OpenProblem {
   expert_ids?: string[];
   programme_ids?: string[];
   sources?: string[];
+}
+
+export interface SpecificChallengeZhOverride {
+  title?: string;
+  first_milestone?: string;
 }
 
 export interface SpecificChallenge {
@@ -110,6 +129,12 @@ export interface SpecificChallenge {
   tractability?: string;
   first_milestone?: string;
   owners?: string[];
+  i18n?: {
+    zh?: SpecificChallengeZhOverride;
+  };
+  is_active?: boolean;
+  sort_order?: number;
+  updated_at?: string;
 }
 
 export interface RubricDimension {
@@ -120,6 +145,13 @@ export interface RubricDimension {
   max?: number;
   threshold?: number;
   rule?: string;
+  i18n?: {
+    zh?: {
+      label?: string;
+      description?: string;
+      rule?: string;
+    };
+  };
 }
 
 export interface ReferenceItem {
@@ -129,6 +161,47 @@ export interface ReferenceItem {
   type?: string;
   table2?: boolean;
   extraction_counts?: Record<string, number>;
+  i18n?: {
+    zh?: {
+      title?: string;
+      type?: string;
+    };
+  };
+  sort_order?: number;
+  updated_at?: string;
+}
+
+export type PublicTabId =
+  | 'problems'
+  | 'challenges'
+  | 'sources'
+  | 'methods'
+  | 'governance'
+  | 'versions';
+
+export interface SiteCopyEntry {
+  en?: string;
+  zh?: string;
+}
+
+export type SiteCopyOverrides = Record<string, SiteCopyEntry>;
+
+export interface SiteSettings {
+  visible_tabs: PublicTabId[];
+  guest_preview_enabled: boolean;
+  guest_preview_limit: number;
+  external_links: {
+    research_agenda_url: string;
+    main_site_url: string;
+  };
+  announcement_banner: {
+    enabled: boolean;
+    text_en: string;
+    text_zh: string;
+    link_url?: string;
+    link_label_en?: string;
+    link_label_zh?: string;
+  };
 }
 
 export interface ReproducePackage {
@@ -222,6 +295,13 @@ export interface PublicBundle {
     tier1_label: string;
     tier2_label: string;
     tier3_label: string;
+    i18n?: {
+      zh?: {
+        tier1_label?: string;
+        tier2_label?: string;
+        tier3_label?: string;
+      };
+    };
   };
   project: {
     title: string;
@@ -229,7 +309,15 @@ export interface PublicBundle {
     manuscript: string;
     manuscript_date: string;
     paper_url?: string;
+    i18n?: {
+      zh?: {
+        title?: string;
+        subtitle?: string;
+      };
+    };
   };
+  site_settings?: SiteSettings;
+  site_copy?: SiteCopyOverrides;
   categories: Record<CategoryCode, string>;
   rubric: RubricDimension[];
   terminology_rules: TerminologyRule[];

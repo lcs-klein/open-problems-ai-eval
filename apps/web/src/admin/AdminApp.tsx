@@ -1,72 +1,186 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  AdminReferenceRecord,
+  AdminSiteConfigResponse,
   AuthUser,
   InternalBundle,
   InternalCrosswalkResponse,
   ModerationQueueResponse,
-  ProblemEdit,
+  OpenProblem,
   ReleaseRecord,
+  SpecificChallenge,
 } from '@opae/core';
 import {
   EditorialMark,
   LockIcon,
   RotateCcwIcon,
+  SlidingSubtabs,
   SlidingUnderlineNav,
   Toast,
 } from '@opae/ui';
 import { CompareTab } from '../../../internal/src/CompareTab';
-import {
-  ResearchAgendaTab,
-  RubricEditorTab,
-} from '../../../internal/src/AgendaRubricReviewTabs';
+import { ResearchAgendaTab } from '../../../internal/src/AgendaRubricReviewTabs';
 import { ApiError, adminApi, authApi, internalApi } from '../api/client';
 import { AccountsAuditTab } from './AccountsAuditTab';
+import { AgendaMetaRulesTab } from './AgendaMetaRulesTab';
+import { ChallengesCmsTab } from './ChallengesCmsTab';
 import { ForcePasswordChangeModal, LoginPage } from './LoginPage';
 import { ModerationQueueTab } from './ModerationQueueTab';
 import { OnlineInternalSourcesTab } from './OnlineInternalSourcesTab';
+import { ProblemsCmsTab } from './ProblemsCmsTab';
 import { ReleasesTab } from './ReleasesTab';
+import { SiteCopySettingsTab } from './SiteCopySettingsTab';
+import { SourcesCmsTab } from './SourcesCmsTab';
 
-type AdminTab =
-  | 'queue'
-  | 'compare'
-  | 'sources'
-  | 'frontier'
-  | 'rubric'
-  | 'releases'
-  | 'team';
+export type AdminSection = 'cms' | 'moderation' | 'research' | 'system';
+export type CmsSubTab = 'problems' | 'challenges' | 'sources' | 'site' | 'rules';
+export type ResearchSubTab = 'compare' | 'sources' | 'frontier';
+export type SystemSubTab = 'releases' | 'team';
 
-export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) => {
+interface ParsedAdminHash {
+  section: AdminSection;
+  cmsTab: CmsSubTab;
+  researchTab: ResearchSubTab;
+  systemTab: SystemSubTab;
+  itemId?: string;
+}
+
+const VALID_CMS_TABS = new Set<CmsSubTab>(['problems', 'challenges', 'sources', 'site', 'rules']);
+const VALID_RESEARCH_TABS = new Set<ResearchSubTab>(['compare', 'sources', 'frontier']);
+const VALID_SYSTEM_TABS = new Set<SystemSubTab>(['releases', 'team']);
+
+function parseAdminHash(): ParsedAdminHash {
+  const raw = window.location.hash.replace(/^#\/?/, '');
+  const fallback: ParsedAdminHash = {
+    section: 'cms',
+    cmsTab: 'problems',
+    researchTab: 'compare',
+    systemTab: 'releases',
+  };
+  if (!raw) return fallback;
+  const parts = raw.split('/').map((s) => decodeURIComponent(s));
+  const [sec, sub, itemId] = parts;
+
+  if (sec === 'cms') {
+    const cmsTab = VALID_CMS_TABS.has(sub as CmsSubTab) ? (sub as CmsSubTab) : 'problems';
+    return { ...fallback, section: 'cms', cmsTab, itemId };
+  }
+  if (sec === 'moderation' || sec === 'queue') {
+    return { ...fallback, section: 'moderation', itemId: sub };
+  }
+  if (sec === 'research') {
+    const researchTab = VALID_RESEARCH_TABS.has(sub as ResearchSubTab)
+      ? (sub as ResearchSubTab)
+      : 'compare';
+    return { ...fallback, section: 'research', researchTab, itemId };
+  }
+  if (sec === 'system') {
+    const systemTab = VALID_SYSTEM_TABS.has(sub as SystemSubTab)
+      ? (sub as SystemSubTab)
+      : 'releases';
+    return { ...fallback, section: 'system', systemTab, itemId };
+  }
+  return fallback;
+}
+
+export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ onGoPublic }) => {
+  const initialRoute = useMemo(() => parseAdminHash(), []);
+
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [tab, setTab] = useState<AdminTab>('queue');
 
-  const switchAdminTab = useCallback((next: AdminTab) => {
-    setTab((prev) => {
-      if (prev !== next && window.scrollY > 90) {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-      return next;
-    });
-  }, []);
+  const [section, setSection] = useState<AdminSection>(initialRoute.section);
+  const [cmsTab, setCmsTab] = useState<CmsSubTab>(initialRoute.cmsTab);
+  const [researchTab, setResearchTab] = useState<ResearchSubTab>(initialRoute.researchTab);
+  const [systemTab, setSystemTab] = useState<SystemSubTab>(initialRoute.systemTab);
 
   const [queue, setQueue] = useState<ModerationQueueResponse | null>(null);
   const [crosswalk, setCrosswalk] = useState<InternalCrosswalkResponse['bundle'] | null>(null);
   const [releases, setReleases] = useState<ReleaseRecord[]>([]);
+  const [adminProblems, setAdminProblems] = useState<OpenProblem[]>([]);
+  const [adminChallenges, setAdminChallenges] = useState<SpecificChallenge[]>([]);
+  const [adminReferences, setAdminReferences] = useState<AdminReferenceRecord[]>([]);
+  const [siteConfig, setSiteConfig] = useState<AdminSiteConfigResponse | null>(null);
+
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [compareOnlyTermAlerts, setCompareOnlyTermAlerts] = useState(false);
-  const [focusProblemRequest, setFocusProblemRequest] = useState<{
+  const [focusCrosswalkRequest, setFocusCrosswalkRequest] = useState<{
     id: string;
     nonce: number;
   } | null>(null);
-  const [editRequest, setEditRequest] = useState<{
+  const [problemFocusRequest, setProblemFocusRequest] = useState<{
     id: string | null;
     newMode?: boolean;
     fixTerms?: boolean;
     nonce: number;
-  }>({ id: null, nonce: 0 });
+  } | null>(
+    initialRoute.section === 'cms' && initialRoute.cmsTab === 'problems' && initialRoute.itemId
+      ? { id: initialRoute.itemId, nonce: 1 }
+      : null
+  );
+  const [challengeFocusRequest, setChallengeFocusRequest] = useState<{
+    id: string | null;
+    nonce: number;
+  } | null>(
+    initialRoute.section === 'cms' && initialRoute.cmsTab === 'challenges' && initialRoute.itemId
+      ? { id: initialRoute.itemId, nonce: 1 }
+      : null
+  );
+  const [sourceFocusRequest, setSourceFocusRequest] = useState<{
+    id: string | null;
+    nonce: number;
+  } | null>(
+    initialRoute.section === 'cms' && initialRoute.cmsTab === 'sources' && initialRoute.itemId
+      ? { id: initialRoute.itemId, nonce: 1 }
+      : null
+  );
   const [toast, setToast] = useState<string | null>(null);
+
+  const syncAdminHash = useCallback(
+    (nextSection: AdminSection, sub?: string, itemId?: string) => {
+      const segs = [nextSection, ...(sub ? [sub] : []), ...(itemId ? [encodeURIComponent(itemId)] : [])];
+      const nextHash = `#${segs.join('/')}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    },
+    []
+  );
+
+  const navigateSection = useCallback(
+    (nextSection: AdminSection) => {
+      if (window.scrollY > 90) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      setSection(nextSection);
+      if (nextSection === 'cms') syncAdminHash('cms', cmsTab);
+      else if (nextSection === 'research') syncAdminHash('research', researchTab);
+      else if (nextSection === 'system') syncAdminHash('system', systemTab);
+      else syncAdminHash('moderation');
+    },
+    [cmsTab, researchTab, systemTab, syncAdminHash]
+  );
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseAdminHash();
+      setSection(parsed.section);
+      setCmsTab(parsed.cmsTab);
+      setResearchTab(parsed.researchTab);
+      setSystemTab(parsed.systemTab);
+      if (parsed.section === 'cms' && parsed.cmsTab === 'problems' && parsed.itemId) {
+        setProblemFocusRequest({ id: parsed.itemId, nonce: Date.now() });
+      } else if (parsed.section === 'cms' && parsed.cmsTab === 'challenges' && parsed.itemId) {
+        setChallengeFocusRequest({ id: parsed.itemId, nonce: Date.now() });
+      } else if (parsed.section === 'cms' && parsed.cmsTab === 'sources' && parsed.itemId) {
+        setSourceFocusRequest({ id: parsed.itemId, nonce: Date.now() });
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => {
     authApi
@@ -84,14 +198,22 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
     setLoadingData(true);
     setDataError(null);
     try {
-      const [qRes, cRes, rRes] = await Promise.all([
+      const [qRes, cRes, rRes, pRes, chRes, refRes, cfgRes] = await Promise.all([
         adminApi.getQueue(),
         internalApi.getCrosswalk(),
         adminApi.getReleases(),
+        adminApi.getProblems(),
+        adminApi.getChallenges(),
+        adminApi.getReferences(),
+        adminApi.getSiteConfig(),
       ]);
       setQueue(qRes);
       setCrosswalk(cRes.bundle);
       setReleases(rRes.releases);
+      setAdminProblems(pRes.problems);
+      setAdminChallenges(chRes.challenges);
+      setAdminReferences(refRes.references);
+      setSiteConfig(cfgRes);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
@@ -123,49 +245,10 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
     [crosswalk]
   );
 
-  const fullCandidatePool = useMemo(
-    () => [...(crosswalk?.open_problems ?? []), ...(crosswalk?.candidates ?? [])],
-    [crosswalk]
-  );
-
-  const handleSaveDirectEdit = async (edit: ProblemEdit) => {
-    try {
-      if (edit.action === 'added' && edit.after) {
-        await adminApi.createProblem({
-          id: edit.id,
-          title: edit.after.title || '',
-          description: edit.after.description || '',
-          category: edit.after.category || 'F',
-          scores: edit.after.scores || [3, 3, 3, 3, 3],
-          governance_status: edit.after.governance?.status,
-          why_changed: edit.why_changed,
-        });
-        await refreshWorkspace();
-        setToast(`Created & published new Open Problem ${edit.id} live.`);
-        setTab('compare');
-        setFocusProblemRequest({ id: edit.id, nonce: Date.now() });
-      } else if (edit.action === 'modified' && edit.after) {
-        await adminApi.updateProblem(edit.id, {
-          title: edit.after.title,
-          description: edit.after.description,
-          category: edit.after.category,
-          scores: edit.after.scores,
-          governance_status: edit.after.governance?.status,
-          why_changed: edit.why_changed,
-        });
-        await refreshWorkspace();
-        setToast(`Saved & published edits to ${edit.id} live.`);
-        setTab('compare');
-        setFocusProblemRequest({ id: edit.id, nonce: Date.now() });
-      }
-    } catch (err) {
-      setToast(err instanceof ApiError ? err.message : 'Failed to publish edit.');
-    }
-  };
-
   const handleRetireProblem = async (problemId: string) => {
     const reason = window.prompt(
-      `Retire Open Problem "${problemId}" from the active public agenda?\nEnter a normative justification:`
+      `Retire Open Problem "${problemId}" from the active public agenda?\nEnter a justification:`,
+      'Retired via Crosswalk'
     );
     if (!reason || !reason.trim()) return;
     try {
@@ -200,16 +283,15 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
   }
 
   if (!user) {
-    return <LoginPage onAuthenticated={(u) => setUser(u)} onGoPublic={onGoPublic} />;
+    return <LoginPage onAuthenticated={(u) => setUser(u)} onGoPublic={() => onGoPublic()} />;
   }
 
-  // Strictly block non-admin accounts from entering the admin workbench
   if (user.role !== 'admin') {
     return (
       <div className="ed-shell">
         <header className="ed-topbar">
           <div className="ed-topbar-inner is-minimal">
-            <button type="button" className="ed-brand" onClick={onGoPublic}>
+            <button type="button" className="ed-brand" onClick={() => onGoPublic()}>
               <EditorialMark size={34} />
               <span className="ed-brand-divider" aria-hidden="true" />
               <span className="ed-brand-wordmark">
@@ -217,7 +299,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
                 <span>EDITORIAL</span>
               </span>
             </button>
-            <button type="button" className="ed-btn is-sm" onClick={onGoPublic}>
+            <button type="button" className="ed-btn is-sm" onClick={() => onGoPublic()}>
               ← Back to Public Site
             </button>
           </div>
@@ -235,14 +317,10 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
               editorial &amp; management workbench.
             </p>
             <div className="ed-actions-row">
-              <button type="button" className="ed-btn is-primary" onClick={onGoPublic}>
+              <button type="button" className="ed-btn is-primary" onClick={() => onGoPublic()}>
                 Back to Public Site
               </button>
-              <button
-                type="button"
-                className="ed-btn"
-                onClick={() => void handleLogout()}
-              >
+              <button type="button" className="ed-btn" onClick={() => void handleLogout()}>
                 Sign Out &amp; Switch to Admin Account
               </button>
             </div>
@@ -258,7 +336,9 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
         <main className="ed-container">
           <ForcePasswordChangeModal
             user={user}
-            onCompleted={() => setUser((prev) => (prev ? { ...prev, must_change_password: false } : null))}
+            onCompleted={() =>
+              setUser((prev) => (prev ? { ...prev, must_change_password: false } : null))
+            }
           />
         </main>
       </div>
@@ -267,6 +347,26 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
 
   const pendingTotal =
     (queue?.counts.pending_proposals ?? 0) + (queue?.counts.pending_reviews ?? 0);
+  const activeProblemCount = adminProblems.filter((p) => (p.status ?? 'active') === 'active').length;
+  const activeChallengeCount = adminChallenges.filter((c) => c.is_active !== false).length;
+
+  const headerTitle = (() => {
+    if (section === 'cms') {
+      if (cmsTab === 'problems') return 'Open Problems Full-Field CMS';
+      if (cmsTab === 'challenges') return 'Specific Challenges CMS';
+      if (cmsTab === 'sources') return 'Literature Sources CMS';
+      if (cmsTab === 'site') return 'Page Copy, Bilingual Overrides & Visibility Controls';
+      return 'Project Metadata, Rubric, Terminology Rules & Replay Kits';
+    }
+    if (section === 'moderation') return 'Community Moderation & One-Click Publishing';
+    if (section === 'research') {
+      if (researchTab === 'compare') return 'Manuscript Crosswalk & Live Agenda';
+      if (researchTab === 'sources') return 'Unredacted Internal Evidence Corpus';
+      return 'Pipeline & Combinatorial Frontier';
+    }
+    if (systemTab === 'releases') return 'Version Snapshots, Full-Site Rollback & JSON Export';
+    return 'Team Accounts & Immutable Audit Log';
+  })();
 
   return (
     <div className="ed-shell">
@@ -275,39 +375,36 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
           <button
             type="button"
             className="ed-brand"
-            onClick={() => switchAdminTab('queue')}
-            title="Editorial Workbench home"
+            onClick={() => navigateSection('cms')}
+            title="Editorial CMS Workbench home"
           >
             <EditorialMark size={34} />
             <span className="ed-brand-divider" aria-hidden="true" />
             <span className="ed-brand-wordmark">
               <span>AI EVALUATION</span>
-              <span>EDITORIAL</span>
+              <span>ADMIN CMS</span>
             </span>
           </button>
 
           <SlidingUnderlineNav
             className="ed-nav"
-            ariaLabel="Editorial workspace navigation"
-            activeKey={tab}
+            ariaLabel="Admin workbench primary sections"
+            activeKey={section}
           >
             {(
               [
-                ['queue', pendingTotal > 0 ? `Moderation (${pendingTotal})` : 'Moderation'],
-                ['compare', 'Crosswalk'],
-                ['sources', 'Internal Sources'],
-                ['frontier', 'Frontier'],
-                ['rubric', 'Rubric Editor'],
-                ['releases', 'Releases'],
-                ['team', 'Users & Audit'],
-              ] as Array<[AdminTab, string]>
+                ['cms', 'Content CMS'],
+                ['moderation', pendingTotal > 0 ? `Moderation (${pendingTotal})` : 'Moderation'],
+                ['research', 'Research & Corpus'],
+                ['system', 'Releases & System'],
+              ] as Array<[AdminSection, string]>
             ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 className="ed-nav-pill"
-                aria-current={tab === id ? 'page' : undefined}
-                onClick={() => switchAdminTab(id)}
+                aria-current={section === id ? 'page' : undefined}
+                onClick={() => navigateSection(id)}
               >
                 {label}
               </button>
@@ -324,10 +421,14 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
             >
               <RotateCcwIcon size={13} />
             </button>
-            <button type="button" className="ed-btn is-sm" onClick={onGoPublic}>
+            <button type="button" className="ed-btn is-sm" onClick={() => onGoPublic()}>
               Public Site ↗
             </button>
-            <button type="button" className="ed-btn is-ghost is-sm" onClick={() => void handleLogout()}>
+            <button
+              type="button"
+              className="ed-btn is-ghost is-sm"
+              onClick={() => void handleLogout()}
+            >
               Sign Out
             </button>
           </div>
@@ -338,108 +439,249 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
         {dataError && (
           <div className="ed-notice is-accent" style={{ marginBottom: '16px' }}>
             <span>{dataError}</span>
-            <button type="button" className="ed-btn is-sm" onClick={() => void refreshWorkspace()}>
+            <button
+              type="button"
+              className="ed-btn is-sm"
+              onClick={() => void refreshWorkspace()}
+            >
               Retry
             </button>
           </div>
         )}
 
-        {(!queue || !crosswalk || !compatInternalBundle) && loadingData ? (
+        {(!queue || !crosswalk || !compatInternalBundle || !siteConfig) && loadingData ? (
           <div className="ed-panel">
-            <p className="ed-muted">Loading authenticated editorial workspace from D1…</p>
+            <p className="ed-muted">Loading authenticated Admin CMS workspace from D1…</p>
           </div>
         ) : (
           queue &&
           crosswalk &&
-          compatInternalBundle && (
-            <div key={tab} className="ed-tab-stage">
+          compatInternalBundle &&
+          siteConfig && (
+            <div className="ed-stack" style={{ gap: '16px' }}>
               <header className="ed-compact-header">
                 <div>
                   <span className="ed-section-label">
-                    Authenticated Editorial Workbench · {user.display_name} ({user.role})
+                    Authenticated Admin CMS · {user.display_name} ({user.role})
                   </span>
                   <h1 className="ed-compact-title" style={{ marginTop: '4px' }}>
-                    {tab === 'queue' && 'Community Moderation & One-Click Publishing'}
-                    {tab === 'compare' && 'Manuscript Crosswalk & Live Agenda'}
-                    {tab === 'sources' && 'Unredacted Internal Evidence Corpus'}
-                    {tab === 'frontier' && 'Pipeline & Combinatorial Frontier'}
-                    {tab === 'rubric' && 'Live Rubric & Open Problem Editor'}
-                    {tab === 'releases' && 'Version Snapshots & Rollback'}
-                    {tab === 'team' && 'Team Accounts & Immutable Audit Log'}
+                    {headerTitle}
                   </h1>
                 </div>
                 <span className="ed-mono ed-faint ed-small">
-                  {crosswalk.open_problems.length} active · {pendingTotal} pending
+                  {activeProblemCount} problems · {activeChallengeCount} challenges ·{' '}
+                  {adminReferences.length} sources · {pendingTotal} pending
                 </span>
               </header>
 
-              {tab === 'queue' && (
-                <ModerationQueueTab
-                  user={user}
-                  queue={queue}
-                  categories={crosswalk.categories}
-                  terminologyRules={crosswalk.terminology_rules}
-                  openProblems={crosswalk.open_problems}
-                  onRefresh={refreshWorkspace}
-                  onNotify={setToast}
-                />
+              {/* Secondary Sub-Navigation Bar per Section */}
+              {section === 'cms' && (
+                <SlidingSubtabs ariaLabel="Content CMS sub-navigation" activeKey={cmsTab}>
+                  {(
+                    [
+                      ['problems', `Open Problems (${activeProblemCount})`, 'Full-field CRUD, ordering & ZH'],
+                      ['challenges', `Challenges (${activeChallengeCount})`, 'Tier 3 entries & evidence'],
+                      ['sources', `Sources (${adminReferences.length})`, 'Literature & Table 2'],
+                      ['site', 'Page Copy & Switches', 'Hero, notices, EN/ZH & tabs'],
+                      ['rules', 'Project & Rules', 'Metadata, rubric & terminology'],
+                    ] as Array<[CmsSubTab, string, string]>
+                  ).map(([id, title, desc]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="ed-subtab-btn"
+                      role="tab"
+                      aria-selected={cmsTab === id}
+                      onClick={() => {
+                        setCmsTab(id);
+                        syncAdminHash('cms', id);
+                      }}
+                    >
+                      <span className="ed-subtab-title">{title}</span>
+                      <span className="ed-subtab-desc">{desc}</span>
+                    </button>
+                  ))}
+                </SlidingSubtabs>
               )}
 
-              {tab === 'compare' && (
-                <CompareTab
-                  bundle={compatInternalBundle}
-                  problems={crosswalk.open_problems}
-                  edits={{}}
-                  onlyTermAlerts={compareOnlyTermAlerts}
-                  onOnlyTermAlertsChange={setCompareOnlyTermAlerts}
-                  focusProblemRequest={focusProblemRequest}
-                  onJumpToEdit={(id, fixTerms = false) => {
-                    setEditRequest({ id, fixTerms, newMode: false, nonce: Date.now() });
-                    switchAdminTab('rubric');
-                  }}
-                  onToggleDelete={(id) => void handleRetireProblem(id)}
-                />
+              {section === 'research' && (
+                <SlidingSubtabs ariaLabel="Research & corpus sub-navigation" activeKey={researchTab}>
+                  {(
+                    [
+                      ['compare', 'Manuscript Crosswalk', 'Diff live agenda vs manuscript'],
+                      ['sources', 'Internal Sources', 'Unredacted experts & literature'],
+                      ['frontier', 'Combinatorial Frontier', 'Pipeline optimization chart'],
+                    ] as Array<[ResearchSubTab, string, string]>
+                  ).map(([id, title, desc]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="ed-subtab-btn"
+                      role="tab"
+                      aria-selected={researchTab === id}
+                      onClick={() => {
+                        setResearchTab(id);
+                        syncAdminHash('research', id);
+                      }}
+                    >
+                      <span className="ed-subtab-title">{title}</span>
+                      <span className="ed-subtab-desc">{desc}</span>
+                    </button>
+                  ))}
+                </SlidingSubtabs>
               )}
 
-              {tab === 'sources' && (
-                <OnlineInternalSourcesTab
-                  counts={{
-                    experts: crosswalk.experts.length,
-                    originals: crosswalk.originals.length,
-                    programme: crosswalk.programme_count,
-                    literature: crosswalk.literature_count,
-                  }}
-                  workingIds={workingIdSet}
-                  onOpenProblem={(id) => {
-                    setCompareOnlyTermAlerts(false);
-                    setFocusProblemRequest({ id, nonce: Date.now() });
-                    switchAdminTab('compare');
-                  }}
-                />
+              {section === 'system' && (
+                <SlidingSubtabs ariaLabel="Releases and system sub-navigation" activeKey={systemTab}>
+                  {(
+                    [
+                      ['releases', `Releases & Backup (${releases.length})`, 'Snapshots, rollback & JSON export'],
+                      ['team', 'Users & Audit Log', 'Accounts & immutable history'],
+                    ] as Array<[SystemSubTab, string, string]>
+                  ).map(([id, title, desc]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="ed-subtab-btn"
+                      role="tab"
+                      aria-selected={systemTab === id}
+                      onClick={() => {
+                        setSystemTab(id);
+                        syncAdminHash('system', id);
+                      }}
+                    >
+                      <span className="ed-subtab-title">{title}</span>
+                      <span className="ed-subtab-desc">{desc}</span>
+                    </button>
+                  ))}
+                </SlidingSubtabs>
               )}
 
-              {tab === 'frontier' && <ResearchAgendaTab bundle={compatInternalBundle} />}
+              {/* Active Stage Content */}
+              <div key={`${section}-${cmsTab}-${researchTab}-${systemTab}`} className="ed-tab-stage">
+                {section === 'cms' && cmsTab === 'problems' && (
+                  <ProblemsCmsTab
+                    problems={adminProblems}
+                    references={adminReferences}
+                    categories={siteConfig.categories}
+                    terminologyRules={siteConfig.terminology_rules}
+                    focusRequest={problemFocusRequest}
+                    onRefresh={refreshWorkspace}
+                    onNotify={setToast}
+                    onOpenPublicHash={(hash) => onGoPublic(hash)}
+                  />
+                )}
 
-              {tab === 'rubric' && (
-                <RubricEditorTab
-                  bundle={compatInternalBundle}
-                  allItems={fullCandidatePool}
-                  editRequest={editRequest}
-                  onSaveEdit={(edit) => void handleSaveDirectEdit(edit)}
-                />
-              )}
+                {section === 'cms' && cmsTab === 'challenges' && (
+                  <ChallengesCmsTab
+                    challenges={adminChallenges}
+                    problems={adminProblems}
+                    references={adminReferences}
+                    focusRequest={challengeFocusRequest}
+                    onRefresh={refreshWorkspace}
+                    onNotify={setToast}
+                    onOpenPublicHash={(hash) => onGoPublic(hash)}
+                  />
+                )}
 
-              {tab === 'releases' && (
-                <ReleasesTab
-                  user={user}
-                  releases={releases}
-                  activeProblemCount={crosswalk.open_problems.length}
-                  onRefresh={refreshWorkspace}
-                  onNotify={setToast}
-                />
-              )}
+                {section === 'cms' && cmsTab === 'sources' && (
+                  <SourcesCmsTab
+                    references={adminReferences}
+                    focusRequest={sourceFocusRequest}
+                    onRefresh={refreshWorkspace}
+                    onNotify={setToast}
+                    onOpenPublicHash={(hash) => onGoPublic(hash)}
+                    onJumpToProblem={(pid) => {
+                      setProblemFocusRequest({ id: pid, nonce: Date.now() });
+                      setCmsTab('problems');
+                      syncAdminHash('cms', 'problems', pid);
+                    }}
+                  />
+                )}
 
-              {tab === 'team' && <AccountsAuditTab user={user} onNotify={setToast} />}
+                {section === 'cms' && cmsTab === 'site' && (
+                  <SiteCopySettingsTab
+                    siteSettings={siteConfig.site_settings}
+                    siteCopy={siteConfig.site_copy}
+                    onRefresh={refreshWorkspace}
+                    onNotify={setToast}
+                  />
+                )}
+
+                {section === 'cms' && cmsTab === 'rules' && (
+                  <AgendaMetaRulesTab
+                    siteConfig={siteConfig}
+                    onRefresh={refreshWorkspace}
+                    onNotify={setToast}
+                  />
+                )}
+
+                {section === 'moderation' && (
+                  <ModerationQueueTab
+                    user={user}
+                    queue={queue}
+                    categories={siteConfig.categories}
+                    terminologyRules={siteConfig.terminology_rules}
+                    openProblems={crosswalk.open_problems}
+                    onRefresh={refreshWorkspace}
+                    onNotify={setToast}
+                  />
+                )}
+
+                {section === 'research' && researchTab === 'compare' && (
+                  <CompareTab
+                    bundle={compatInternalBundle}
+                    problems={crosswalk.open_problems}
+                    edits={{}}
+                    onlyTermAlerts={compareOnlyTermAlerts}
+                    onOnlyTermAlertsChange={setCompareOnlyTermAlerts}
+                    focusProblemRequest={focusCrosswalkRequest}
+                    onJumpToEdit={(id, fixTerms = false) => {
+                      setProblemFocusRequest({ id, fixTerms, newMode: false, nonce: Date.now() });
+                      setSection('cms');
+                      setCmsTab('problems');
+                      syncAdminHash('cms', 'problems', id);
+                    }}
+                    onToggleDelete={(id) => void handleRetireProblem(id)}
+                  />
+                )}
+
+                {section === 'research' && researchTab === 'sources' && (
+                  <OnlineInternalSourcesTab
+                    counts={{
+                      experts: crosswalk.experts.length,
+                      originals: crosswalk.originals.length,
+                      programme: crosswalk.programme_count,
+                      literature: crosswalk.literature_count,
+                    }}
+                    workingIds={workingIdSet}
+                    onOpenProblem={(id) => {
+                      setCompareOnlyTermAlerts(false);
+                      setFocusCrosswalkRequest({ id, nonce: Date.now() });
+                      setResearchTab('compare');
+                      syncAdminHash('research', 'compare');
+                    }}
+                  />
+                )}
+
+                {section === 'research' && researchTab === 'frontier' && (
+                  <ResearchAgendaTab bundle={compatInternalBundle} />
+                )}
+
+                {section === 'system' && systemTab === 'releases' && (
+                  <ReleasesTab
+                    user={user}
+                    releases={releases}
+                    activeProblemCount={activeProblemCount}
+                    onRefresh={refreshWorkspace}
+                    onNotify={setToast}
+                  />
+                )}
+
+                {section === 'system' && systemTab === 'team' && (
+                  <AccountsAuditTab user={user} onNotify={setToast} />
+                )}
+              </div>
             </div>
           )
         )}
@@ -449,7 +691,7 @@ export const AdminApp: React.FC<{ onGoPublic: () => void }> = ({ onGoPublic }) =
 
       <footer className="ed-footer">
         <span>
-          Internal Editorial Workbench · Authenticated Session · All edits audited in Cloudflare D1
+          Internal Editorial CMS · Authenticated Session · All edits audited in Cloudflare D1
         </span>
         <span className="ed-mono">
           {user.email} ({user.role})

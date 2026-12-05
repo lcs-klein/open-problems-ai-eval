@@ -1,13 +1,23 @@
 import type {
   CategoryCode,
   CollectiveDecision,
+  GovernanceStatus,
   InternalBundle,
   OpenProblem,
+  OpenProblemZhOverride,
   PeerReview,
+  ProblemDetailedAnalysis,
   ProposalDraft,
   PublicBundle,
+  ReferenceItem,
+  ReproducePackage,
+  RubricDimension,
+  SiteCopyOverrides,
+  SiteSettings,
   SpecificChallenge,
+  SpecificChallengeZhOverride,
   TerminologyAlert,
+  TerminologyRule,
 } from './types';
 
 export type UserRole = 'admin' | 'user';
@@ -204,3 +214,93 @@ export interface InternalSourcesResponse {
   offset: number;
   items: unknown[];
 }
+
+export interface AdminProblemUpsertInput {
+  id?: string;
+  title?: string;
+  description?: string;
+  category?: CategoryCode;
+  scores?: number[];
+  paper_section_id?: string;
+  manuscript_alignment?: OpenProblem['manuscript_alignment'];
+  status?: 'active' | 'retired';
+  sort_order?: number;
+  detailed_analysis?: ProblemDetailedAnalysis | null;
+  research_targets?: string[];
+  stakeholders?: string[];
+  reference_ids?: string[];
+  governance_status?: GovernanceStatus;
+  moderator_name?: string | null;
+  decision_date?: string | null;
+  moderator_notes?: string | null;
+  provenance?: Partial<OpenProblem['provenance']>;
+  lineage_type?: string;
+  predecessors?: string[];
+  what_changed?: string;
+  why_changed?: string;
+  i18n?: {
+    zh?: OpenProblemZhOverride;
+  };
+  allow_cjk?: boolean;
+}
+
+export interface AdminChallengeUpsertInput {
+  id?: string;
+  title?: string;
+  kind?: string;
+  problem_ids?: string[];
+  status?: string | null;
+  tractability?: string | null;
+  first_milestone?: string | null;
+  owners?: string[];
+  evidence?: SpecificChallenge['evidence'];
+  is_active?: boolean;
+  sort_order?: number;
+  i18n?: {
+    zh?: SpecificChallengeZhOverride;
+  };
+  reason?: string;
+  allow_cjk?: boolean;
+}
+
+export interface AdminReferenceRecord extends ReferenceItem {
+  linked_problem_ids: string[];
+}
+
+export interface AdminReferenceUpsertInput {
+  id?: string;
+  title?: string;
+  url?: string | null;
+  type?: string | null;
+  table2?: boolean;
+  extraction_counts?: Record<string, number>;
+  sort_order?: number;
+  i18n?: {
+    zh?: {
+      title?: string;
+      type?: string;
+    };
+  };
+  reason?: string;
+  allow_cjk?: boolean;
+}
+
+export interface AdminSiteConfigResponse {
+  site_settings: SiteSettings;
+  site_copy: SiteCopyOverrides;
+  project: PublicBundle['project'];
+  taxonomy: PublicBundle['taxonomy'];
+  categories: PublicBundle['categories'];
+  rubric: RubricDimension[];
+  terminology_rules: TerminologyRule[];
+  reproduce_packages: ReproducePackage[];
+}
+
+export type AdminSiteConfigSection =
+  | 'site_settings'
+  | 'site_copy'
+  | 'project'
+  | 'taxonomy'
+  | 'rubric'
+  | 'terminology_rules'
+  | 'reproduce_packages';

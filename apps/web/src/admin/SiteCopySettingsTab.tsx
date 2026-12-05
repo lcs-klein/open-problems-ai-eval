@@ -1,0 +1,655 @@
+import React, { useEffect, useState } from 'react';
+import type { PublicTabId, SiteCopyOverrides, SiteSettings } from '@opae/core';
+import { RotateCcwIcon, getDefaultZh, type ZhKey } from '@opae/ui';
+import { ApiError, adminApi } from '../api/client';
+
+interface CopyFieldSpec {
+  key: ZhKey;
+  label: string;
+  defaultEn: string;
+  multiline?: boolean;
+}
+
+const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }> = [
+  {
+    id: 'hero',
+    title: 'Hero Masthead & Primary CTAs',
+    fields: [
+      {
+        key: 'masthead.eyebrow',
+        label: 'Eyebrow Line',
+        defaultEn: 'Participatory Research Agenda · Human Editorial Review · ',
+      },
+      {
+        key: 'hero.title',
+        label: 'Hero Main Title',
+        defaultEn: 'Open Problems in AI Evaluation',
+      },
+      {
+        key: 'hero.italicSub',
+        label: 'Hero Subtitle (Italic)',
+        defaultEn: 'A Participatory Research Agenda for AI Evaluation',
+      },
+      {
+        key: 'hero.lead',
+        label: 'Hero Lead Paragraph',
+        defaultEn:
+          'A researcher-maintained catalog of open problems and specific challenges in AI evaluation, anchored to the companion paper with human-reviewed community revisions.',
+        multiline: true,
+      },
+      {
+        key: 'hero.submitProposal',
+        label: 'Primary CTA Button',
+        defaultEn: 'Submit a proposal',
+      },
+      {
+        key: 'hero.readPaper',
+        label: 'Secondary External Link Button',
+        defaultEn: 'Research Agenda',
+      },
+    ],
+  },
+  {
+    id: 'brand',
+    title: 'Brand Wordmark & Navigation Labels',
+    fields: [
+      { key: 'brand.line1', label: 'Brand Wordmark Line 1', defaultEn: 'AI' },
+      { key: 'brand.line2', label: 'Brand Wordmark Line 2', defaultEn: 'EVALUATION' },
+      { key: 'brand.line3', label: 'Brand Wordmark Line 3', defaultEn: 'PROGRAMME' },
+      { key: 'nav.problems', label: 'Tab: Open Problems', defaultEn: 'Open Problems' },
+      { key: 'nav.challenges', label: 'Tab: Challenges', defaultEn: 'Challenges' },
+      { key: 'nav.sources', label: 'Tab: Sources', defaultEn: 'Sources' },
+      { key: 'nav.methods', label: 'Tab: Methodology', defaultEn: 'Methodology' },
+      { key: 'nav.governance', label: 'Tab: Governance', defaultEn: 'Governance' },
+      { key: 'nav.versions', label: 'Tab: Versions', defaultEn: 'Versions' },
+      { key: 'nav.newProposal', label: 'Topbar CTA Button', defaultEn: 'New Proposal' },
+    ],
+  },
+  {
+    id: 'sections',
+    title: 'Section Headings & In-Page Notices',
+    fields: [
+      {
+        key: 'heading.challenges.title',
+        label: 'Challenges Heading',
+        defaultEn: 'Specific Research Challenges',
+      },
+      {
+        key: 'heading.challenges.subtitle',
+        label: 'Challenges Subtitle',
+        defaultEn:
+          'Preliminary research challenges grounded in literature, open for community ownership and refinement.',
+        multiline: true,
+      },
+      {
+        key: 'challenges.noticeLead',
+        label: 'Challenges Notice Lead',
+        defaultEn: 'Community-improvable proposals:',
+      },
+      {
+        key: 'challenges.noticeBody',
+        label: 'Challenges Notice Body',
+        defaultEn:
+          'Unlike the open problems from the paper, these specific challenges are preliminary entries open for community refinement and ownership.',
+        multiline: true,
+      },
+      {
+        key: 'heading.sources.title',
+        label: 'Sources Heading',
+        defaultEn: 'Literature Sources',
+      },
+      {
+        key: 'heading.sources.subtitle',
+        label: 'Sources Subtitle',
+        defaultEn:
+          'References cited in the paper alongside Table 2 programmes and initiatives, with reverse links to Open Problems.',
+        multiline: true,
+      },
+      {
+        key: 'sources.scopeNote',
+        label: 'Sources Scope Notice',
+        defaultEn:
+          'This catalog brings together the references cited in the paper alongside related research programmes and funding initiatives listed in Table 2.',
+        multiline: true,
+      },
+      {
+        key: 'heading.methods.title',
+        label: 'Methodology Heading',
+        defaultEn: 'Methodology & Reproducibility',
+      },
+      {
+        key: 'heading.methods.subtitle',
+        label: 'Methodology Subtitle',
+        defaultEn:
+          'How these open problems and challenges were screened from literature, along with exact scoring formulas and downloadable Python replay kits.',
+        multiline: true,
+      },
+      {
+        key: 'heading.governance.title',
+        label: 'Governance Heading',
+        defaultEn: 'Governance & Deliberation Log',
+      },
+      {
+        key: 'heading.governance.subtitle.online',
+        label: 'Governance Subtitle',
+        defaultEn:
+          'Direct community proposals, pre-moderated peer reviews, and signed editorial decisions.',
+        multiline: true,
+      },
+      {
+        key: 'heading.versions.title',
+        label: 'Versions Heading',
+        defaultEn: 'Agenda Versions & Snapshots',
+      },
+      {
+        key: 'heading.versions.subtitle',
+        label: 'Versions Subtitle',
+        defaultEn:
+          'Frozen screening runs and moderated consensus milestones with JSON snapshot downloads.',
+        multiline: true,
+      },
+    ],
+  },
+  {
+    id: 'footer',
+    title: 'Guest Gating Banner & Footer',
+    fields: [
+      {
+        key: 'gating.unlockTitle',
+        label: 'Guest Unlock Title (supports {total})',
+        defaultEn: 'Sign in to unlock all {total} Open Problems & full details',
+      },
+      {
+        key: 'gating.unlockBody',
+        label: 'Guest Unlock Body (supports {shown})',
+        defaultEn:
+          'Guest mode shows only the first {shown} preview entries. Register with email or sign in with GitHub to inspect full problem details, challenges, literature sources, and submit proposals.',
+        multiline: true,
+      },
+      {
+        key: 'gating.unlockCta',
+        label: 'Guest Unlock Button',
+        defaultEn: 'Sign In / Register',
+      },
+      {
+        key: 'footer.online',
+        label: 'Footer Left Text',
+        defaultEn: 'Open Problems in AI Evaluation · Participatory Research Platform',
+      },
+      {
+        key: 'footer.mainSite',
+        label: 'Footer External Link Text',
+        defaultEn: 'AI Evaluation Programme',
+      },
+    ],
+  },
+];
+
+const PUBLIC_TABS_META: Array<{ id: PublicTabId; label: string; locked?: boolean }> = [
+  { id: 'problems', label: 'Open Problems (Home — Always Visible)', locked: true },
+  { id: 'challenges', label: 'Specific Challenges' },
+  { id: 'sources', label: 'Literature Sources' },
+  { id: 'methods', label: 'Methodology & Reproducibility' },
+  { id: 'governance', label: 'Governance & Deliberation' },
+  { id: 'versions', label: 'Agenda Versions & Snapshots' },
+];
+
+interface SiteCopySettingsTabProps {
+  siteSettings: SiteSettings;
+  siteCopy: SiteCopyOverrides;
+  onRefresh: () => Promise<void>;
+  onNotify: (msg: string) => void;
+}
+
+export const SiteCopySettingsTab: React.FC<SiteCopySettingsTabProps> = ({
+  siteSettings,
+  siteCopy,
+  onRefresh,
+  onNotify,
+}) => {
+  const [settings, setSettings] = useState<SiteSettings>(siteSettings);
+  const [copy, setCopy] = useState<SiteCopyOverrides>(siteCopy);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [savingCopy, setSavingCopy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSettings(siteSettings);
+  }, [siteSettings]);
+
+  useEffect(() => {
+    setCopy(siteCopy);
+  }, [siteCopy]);
+
+  const toggleTab = (id: PublicTabId) => {
+    if (id === 'problems') return;
+    setSettings((prev) => {
+      const has = prev.visible_tabs.includes(id);
+      const next = has
+        ? prev.visible_tabs.filter((t) => t !== id)
+        : [...prev.visible_tabs, id];
+      return { ...prev, visible_tabs: next };
+    });
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSavingSettings(true);
+    try {
+      await adminApi.updateSiteConfig('site_settings', settings, {
+        reason: 'Updated public visibility switches and site settings',
+      });
+      await onRefresh();
+      onNotify('Saved & published site visibility switches and runtime settings.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to save site settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const setCopyField = (key: string, lang: 'en' | 'zh', value: string) => {
+    setCopy((prev) => {
+      const next = { ...prev };
+      const cur = { ...(next[key] ?? {}) };
+      if (value === '') delete cur[lang];
+      else cur[lang] = value;
+      if (cur.en === undefined && cur.zh === undefined) delete next[key];
+      else next[key] = cur;
+      return next;
+    });
+  };
+
+  const resetCopyField = (key: string) => {
+    setCopy((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const handleSaveCopy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSavingCopy(true);
+    try {
+      await adminApi.updateSiteConfig('site_copy', copy, {
+        reason: 'Updated public page copy overrides (EN/ZH)',
+      });
+      await onRefresh();
+      onNotify('Saved & published bilingual page copy overrides.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to save page copy.');
+    } finally {
+      setSavingCopy(false);
+    }
+  };
+
+  const handleResetAllCopy = async () => {
+    if (!window.confirm('Reset ALL custom page copy overrides back to built-in code defaults?')) {
+      return;
+    }
+    setError(null);
+    setSavingCopy(true);
+    try {
+      await adminApi.updateSiteConfig('site_copy', {}, {
+        reason: 'Reset all page copy overrides to code defaults',
+      });
+      setCopy({});
+      await onRefresh();
+      onNotify('Restored all page copy back to built-in defaults.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to reset page copy.');
+    } finally {
+      setSavingCopy(false);
+    }
+  };
+
+  const overrideCount = Object.keys(copy).length;
+
+  return (
+    <div className="ed-stack" style={{ gap: '20px' }}>
+      {error && <div className="ed-notice is-accent">{error}</div>}
+
+      {/* Part 1: Visibility Switches, Guest Gating, External Links & Announcement Banner */}
+      <form className="ed-panel ed-form" onSubmit={handleSaveSettings}>
+        <div className="ed-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+          <div>
+            <span className="ed-section-label">Runtime Controls</span>
+            <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
+              Navigation Visibility, Guest Preview &amp; Announcement Banner
+            </h2>
+          </div>
+          <button type="submit" className="ed-btn is-primary" disabled={savingSettings}>
+            {savingSettings ? 'Saving…' : 'Save Runtime Controls'}
+          </button>
+        </div>
+
+        <div className="ed-cms-section">
+          <span className="ed-section-label">Public Navigation Tabs</span>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: '8px',
+            }}
+          >
+            {PUBLIC_TABS_META.map((tabMeta) => {
+              const checked = settings.visible_tabs.includes(tabMeta.id);
+              return (
+                <label
+                  key={tabMeta.id}
+                  className="ed-inline ed-small"
+                  style={{
+                    gap: '8px',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--ed-border)',
+                    background: 'var(--ed-surface)',
+                    cursor: tabMeta.locked ? 'default' : 'pointer',
+                    opacity: tabMeta.locked ? 0.8 : 1,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={tabMeta.locked}
+                    onChange={() => toggleTab(tabMeta.id)}
+                  />
+                  <span>{tabMeta.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="ed-cms-section">
+          <span className="ed-section-label">Guest Preview Gating &amp; External Links</span>
+          <div className="ed-field-row" style={{ alignItems: 'center' }}>
+            <label className="ed-inline ed-small" style={{ gap: '8px', cursor: 'pointer', flex: '1 1 240px' }}>
+              <input
+                type="checkbox"
+                checked={settings.guest_preview_enabled}
+                onChange={(e) =>
+                  setSettings((prev) => ({ ...prev, guest_preview_enabled: e.target.checked }))
+                }
+              />
+              <span>Require sign-in for full catalog (enable guest preview gating)</span>
+            </label>
+            <label className="ed-field" style={{ width: '180px' }}>
+              Guest Preview Limit
+              <input
+                type="number"
+                min={0}
+                max={200}
+                className="ed-input ed-mono"
+                disabled={!settings.guest_preview_enabled}
+                value={settings.guest_preview_limit}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    guest_preview_limit: Math.max(0, Math.min(200, Number(e.target.value) || 0)),
+                  }))
+                }
+              />
+            </label>
+          </div>
+
+          <div className="ed-field-row">
+            <label className="ed-field" style={{ flex: '1 1 260px' }}>
+              Hero &ldquo;Research Agenda&rdquo; External URL
+              <input
+                type="url"
+                className="ed-input"
+                value={settings.external_links.research_agenda_url}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    external_links: { ...prev.external_links, research_agenda_url: e.target.value },
+                  }))
+                }
+              />
+            </label>
+            <label className="ed-field" style={{ flex: '1 1 260px' }}>
+              Footer Main Site URL
+              <input
+                type="url"
+                className="ed-input"
+                value={settings.external_links.main_site_url}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    external_links: { ...prev.external_links, main_site_url: e.target.value },
+                  }))
+                }
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="ed-cms-section">
+          <div className="ed-between">
+            <span className="ed-section-label">Top Site Announcement Banner</span>
+            <label className="ed-inline ed-small" style={{ gap: '8px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={settings.announcement_banner.enabled}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    announcement_banner: { ...prev.announcement_banner, enabled: e.target.checked },
+                  }))
+                }
+              />
+              <span>Show banner on public site</span>
+            </label>
+          </div>
+          <div className="ed-cms-bilingual">
+            <label className="ed-field">
+              Banner Text (EN)
+              <input
+                type="text"
+                className="ed-input"
+                value={settings.announcement_banner.text_en}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    announcement_banner: { ...prev.announcement_banner, text_en: e.target.value },
+                  }))
+                }
+                placeholder="e.g. Call for 2026 community proposals is now open."
+              />
+            </label>
+            <label className="ed-field">
+              Banner Text (ZH)
+              <input
+                type="text"
+                className="ed-input"
+                value={settings.announcement_banner.text_zh}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    announcement_banner: { ...prev.announcement_banner, text_zh: e.target.value },
+                  }))
+                }
+                placeholder="Optional Chinese announcement text..."
+              />
+            </label>
+          </div>
+          <div className="ed-field-row">
+            <label className="ed-field" style={{ flex: '2 1 220px' }}>
+              Optional Link URL
+              <input
+                type="url"
+                className="ed-input"
+                value={settings.announcement_banner.link_url ?? ''}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    announcement_banner: { ...prev.announcement_banner, link_url: e.target.value },
+                  }))
+                }
+                placeholder="https://..."
+              />
+            </label>
+            <label className="ed-field" style={{ flex: '1 1 140px' }}>
+              Link Label (EN)
+              <input
+                type="text"
+                className="ed-input"
+                value={settings.announcement_banner.link_label_en ?? ''}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    announcement_banner: {
+                      ...prev.announcement_banner,
+                      link_label_en: e.target.value,
+                    },
+                  }))
+                }
+                placeholder="Learn more"
+              />
+            </label>
+            <label className="ed-field" style={{ flex: '1 1 140px' }}>
+              Link Label (ZH)
+              <input
+                type="text"
+                className="ed-input"
+                value={settings.announcement_banner.link_label_zh ?? ''}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    announcement_banner: {
+                      ...prev.announcement_banner,
+                      link_label_zh: e.target.value,
+                    },
+                  }))
+                }
+                placeholder={getDefaultZh('banner.learnMore')}
+              />
+            </label>
+          </div>
+        </div>
+      </form>
+
+      {/* Part 2: Bilingual Page Copy Overrides */}
+      <form className="ed-panel ed-form" onSubmit={handleSaveCopy}>
+        <div className="ed-between" style={{ flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <span className="ed-section-label">
+              Bilingual Page Copy Overrides ({overrideCount} customized)
+            </span>
+            <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
+              Edit Public Page Blocks (EN &amp; ZH)
+            </h2>
+            <p className="ed-small ed-muted" style={{ marginTop: '2px' }}>
+              Leave any box empty to use the built-in default shown as placeholder text.
+            </p>
+          </div>
+          <div className="ed-inline" style={{ gap: '8px' }}>
+            {overrideCount > 0 && (
+              <button
+                type="button"
+                className="ed-btn is-sm"
+                disabled={savingCopy}
+                onClick={() => void handleResetAllCopy()}
+              >
+                <RotateCcwIcon size={12} />
+                <span>Reset All to Default</span>
+              </button>
+            )}
+            <button type="submit" className="ed-btn is-primary" disabled={savingCopy}>
+              {savingCopy ? 'Saving…' : 'Save Page Copy'}
+            </button>
+          </div>
+        </div>
+
+        {COPY_GROUPS.map((group) => (
+          <div key={group.id} className="ed-cms-section">
+            <span className="ed-section-label">{group.title}</span>
+            <div className="ed-stack" style={{ gap: '14px' }}>
+              {group.fields.map((field) => {
+                const entry = copy[field.key];
+                const isCustom = Boolean(entry && (entry.en !== undefined || entry.zh !== undefined));
+                return (
+                  <div key={field.key} className="ed-stack" style={{ gap: '6px' }}>
+                    <div className="ed-between" style={{ gap: '8px' }}>
+                      <div className="ed-inline" style={{ gap: '8px' }}>
+                        <strong className="ed-small">{field.label}</strong>
+                        <code className="ed-mono ed-faint" style={{ fontSize: '11px' }}>
+                          {field.key}
+                        </code>
+                        {isCustom && (
+                          <span className="ed-tag is-add" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
+                            Customized
+                          </span>
+                        )}
+                      </div>
+                      {isCustom && (
+                        <button
+                          type="button"
+                          className="ed-btn is-ghost is-sm"
+                          onClick={() => resetCopyField(field.key)}
+                        >
+                          <RotateCcwIcon size={11} />
+                          <span>Reset</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="ed-cms-bilingual">
+                      <label className="ed-field">
+                        <span className="ed-faint" style={{ fontSize: '11.5px' }}>
+                          English (EN)
+                        </span>
+                        {field.multiline ? (
+                          <textarea
+                            className="ed-textarea"
+                            rows={2}
+                            value={entry?.en ?? ''}
+                            placeholder={field.defaultEn}
+                            onChange={(e) => setCopyField(field.key, 'en', e.target.value)}
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            className="ed-input"
+                            value={entry?.en ?? ''}
+                            placeholder={field.defaultEn}
+                            onChange={(e) => setCopyField(field.key, 'en', e.target.value)}
+                          />
+                        )}
+                      </label>
+                      <label className="ed-field">
+                        <span className="ed-faint" style={{ fontSize: '11.5px' }}>
+                          Chinese (ZH)
+                        </span>
+                        {field.multiline ? (
+                          <textarea
+                            className="ed-textarea"
+                            rows={2}
+                            value={entry?.zh ?? ''}
+                            placeholder={getDefaultZh(field.key)}
+                            onChange={(e) => setCopyField(field.key, 'zh', e.target.value)}
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            className="ed-input"
+                            value={entry?.zh ?? ''}
+                            placeholder={getDefaultZh(field.key)}
+                            onChange={(e) => setCopyField(field.key, 'zh', e.target.value)}
+                          />
+                        )}
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </form>
+    </div>
+  );
+};

@@ -137,6 +137,10 @@ describe('OPAE Worker API integration', () => {
       path.resolve(process.cwd(), 'apps/worker/migrations/0003_user_auth_and_notifications.sql'),
       'utf8'
     );
+    const migration0004 = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/worker/migrations/0004_cms_extensions.sql'),
+      'utf8'
+    );
     sqlite.exec(migration0001);
 
     const db = createSqliteD1(sqlite);
@@ -160,8 +164,9 @@ describe('OPAE Worker API integration', () => {
         .bind(legacyModPw.hashHex, legacyModPw.saltHex, now),
     ]);
 
-    // Apply migration 0003 on top of existing data
+    // Apply migration 0003 & 0004 on top of existing data
     sqlite.exec(migration0003);
+    sqlite.exec(migration0004);
 
     env = {
       DB: db,
@@ -785,5 +790,209 @@ describe('OPAE Worker API integration', () => {
     );
     const boot = (await bootRes.json()) as PublicBootstrapResponse;
     expect(boot.bundle.open_problems[0].title).toBe('Original Title');
+  });
+
+  it('supports full-site Admin CMS CRUD, reference citation guard, site settings/copy, bundle export, and full rollback', async () => {
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
+    const adminHeaders = {
+      'Content-Type': 'application/json',
+      Cookie: adminCookie,
+      Origin: 'https://example.workers.dev',
+    };
+
+    // 1. Create a Literature Reference
+    const createRefRes = await app.request(
+      'https://example.workers.dev/api/admin/references',
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          id: 'R-CMS-1',
+          title: 'Evaluation Science Foundations (2026)',
+          url: 'https://example.org/paper',
+          type: 'Paper',
+          table2: true,
+          i18n: { zh: { title: '评测科学基础（2026）' } },
+        }),
+      },
+      env
+    );
+    expect(createRefRes.status).toBe(201);
+
+    // 2. Full-field update of Open Problem C.F1a including detailed_analysis, targets, stakeholders, reference_ids, and optional zh i18n
+    const editProbRes = await app.request(
+      'https://example.workers.dev/api/admin/problems/C.F1a',
+      {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          title: 'Refined Capabilities Title',
+          description: 'Updated description paragraph 1.\n\nParagraph 2.',
+          paper_section_id: '4.1.2',
+          detailed_analysis: {
+            problem_landscape: 'Landscape details',
+            existing_attempts: 'Attempts details',
+            outlook: 'Outlook details',
+          },
+          research_targets: ['Formalize validity metrics'],
+          stakeholders: ['Evaluators', 'Regulators'],
+          reference_ids: ['R-CMS-1'],
+          i18n: { zh: { title: '细化后的能力评测问题' } },
+        }),
+      },
+      env
+    );
+    expect(editProbRes.status).toBe(200);
+
+    // 3. Reference delete guard: fails 409 while cited, succeeds with ?detach=true
+    const blockedDelRes = await app.request(
+      'https://example.workers.dev/api/admin/references/R-CMS-1',
+      { method: 'DELETE', headers: adminHeaders },
+      env
+    );
+    expect(blockedDelRes.status).toBe(409);
+
+    // 4. Create Specific Challenge & Reorder
+    const createChalRes = await app.request(
+      'https://example.workers.dev/api/admin/challenges',
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          id: 'CH-CMS-1',
+          title: 'Benchmark Contamination Stress Test',
+          kind: 'Community Challenge',
+          problem_ids: ['C.F1a'],
+          tractability: 'Medium',
+          first_milestone: 'Publish open benchmark protocol',
+          owners: ['Alice'],
+          evidence: [{ source_id: 'R-CMS-1', location: 'Sec 3', quote: 'Key quote' }],
+          i18n: { zh: { title: '基准数据污染压力测试' } },
+        }),
+      },
+      env
+    );
+    expect(createChalRes.status).toBe(201);
+
+    // 5. Update site_settings (disable guest preview & expose methods tab) and site_copy
+    const settingsRes = await app.request(
+      'https://example.workers.dev/api/admin/site-config/site_settings',
+      {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          value: {
+            visible_tabs: ['problems', 'challenges', 'sources', 'methods'],
+            guest_preview_enabled: false,
+            guest_preview_limit: 5,
+            external_links: {
+              research_agenda_url: 'https://example.org/agenda',
+              main_site_url: 'https://example.org',
+            },
+            announcement_banner: {
+              enabled: true,
+              text_en: 'Open call for 2026 proposals.',
+              text_zh: '2026 年度议程提案征集中。',
+            },
+          },
+        }),
+      },
+      env
+    );
+    expect(settingsRes.status).toBe(200);
+
+    const copyRes = await app.request(
+      'https://example.workers.dev/api/admin/site-config/site_copy',
+      {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          value: {
+            'hero.title': { en: 'Custom Hero Title', zh: '自定义首页标题' },
+          },
+        }),
+      },
+      env
+    );
+    expect(copyRes.status).toBe(200);
+
+    // Unauthenticated guest now receives full dataset because guest_preview_enabled = false
+    const guestBootRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      {},
+      env
+    );
+    expect(guestBootRes.status).toBe(200);
+    const guestBoot = (await guestBootRes.json()) as PublicBootstrapResponse;
+    expect(guestBoot.access_level).toBe('full');
+    expect(guestBoot.bundle.open_problems.length).toBe(7);
+    expect(guestBoot.bundle.site_settings?.visible_tabs).toContain('methods');
+    expect(guestBoot.bundle.site_copy?.['hero.title']?.zh).toBe('自定义首页标题');
+    const updatedProb = guestBoot.bundle.open_problems.find((p) => p.id === 'C.F1a');
+    expect(updatedProb?.detailed_analysis?.problem_landscape).toBe('Landscape details');
+    expect(updatedProb?.i18n?.zh?.title).toBe('细化后的能力评测问题');
+
+    // 6. Freeze full-site snapshot, then mutate & delete reference with detach, then rollback
+    const freezeRes = await app.request(
+      'https://example.workers.dev/api/admin/releases',
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ id: 'full-cms-v1', title: 'Full CMS Snapshot' }),
+      },
+      env
+    );
+    expect(freezeRes.status).toBe(201);
+
+    const detachDelRes = await app.request(
+      'https://example.workers.dev/api/admin/references/R-CMS-1?detach=true',
+      { method: 'DELETE', headers: adminHeaders },
+      env
+    );
+    expect(detachDelRes.status).toBe(200);
+
+    await app.request(
+      'https://example.workers.dev/api/admin/site-config/site_copy',
+      {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({ value: { 'hero.title': { en: 'Mutated Title' } } }),
+      },
+      env
+    );
+
+    const rbRes = await app.request(
+      'https://example.workers.dev/api/admin/releases/full-cms-v1/rollback',
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ reason: 'Restore full CMS state' }),
+      },
+      env
+    );
+    expect(rbRes.status).toBe(200);
+
+    const afterRbRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    const afterRb = (await afterRbRes.json()) as PublicBootstrapResponse;
+    expect(afterRb.bundle.references.some((r) => r.id === 'R-CMS-1')).toBe(true);
+    expect(afterRb.bundle.specific_challenges.some((c) => c.id === 'CH-CMS-1')).toBe(true);
+    expect(afterRb.bundle.site_copy?.['hero.title']?.en).toBe('Custom Hero Title');
+
+    // 7. Export live public bundle JSON
+    const exportRes = await app.request(
+      'https://example.workers.dev/api/admin/export-bundle',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get('content-disposition')).toContain('opae-public-bundle-');
+    const exportedBundle = (await exportRes.json()) as PublicBootstrapResponse['bundle'];
+    expect(exportedBundle.open_problems.length).toBe(7);
+    expect(exportedBundle.references.some((r) => r.id === 'R-CMS-1')).toBe(true);
   });
 });

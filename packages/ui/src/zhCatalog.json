@@ -528,5 +528,12 @@
   "inbox.kind.review_rejected": "评议被驳回",
   "inbox.kind.system": "系统通知",
   "inbox.reviewerPrefix": "审核人：",
-  "inbox.openAria": "打开消息信箱"
+  "inbox.openAria": "打开消息信箱",
+
+  "cms.quickEdit": "编辑",
+  "cms.editInCms": "后台编辑",
+  "cms.editPageCopy": "编辑页面文案",
+  "cms.editHeading": "编辑页眉",
+  "cms.editBanner": "编辑公告",
+  "banner.learnMore": "查看详情"
 }

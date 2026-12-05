@@ -17,6 +17,16 @@ const args = new Set(process.argv.slice(2));
 const isRemote = args.has('--remote');
 const publicOnly = args.has('--public-only');
 const dryRun = args.has('--dry-run');
+const forceOverwrite = args.has('--force-overwrite');
+
+if (isRemote && !dryRun && !forceOverwrite) {
+  console.error(
+    '[seed_d1] Refusing to overwrite live remote D1 catalog without --force-overwrite.\n' +
+      'Live Admin CMS edits (problems, challenges, references) would be replaced.\n' +
+      'Export a JSON backup from Admin -> Releases first, then re-run with --remote --force-overwrite if intended.'
+  );
+  process.exit(1);
+}
 
 const root = process.cwd();
 const workerDir = path.join(root, 'apps', 'worker');
@@ -78,6 +88,8 @@ statements.push(
   `INSERT OR REPLACE INTO agenda_meta (key, value_json, updated_at) VALUES ('current_version', ${sqlJson(currentVersion)}, ${sqlStr(now)});`
 );
 
+// Note: site_settings and site_copy in agenda_meta are intentionally NOT touched by seed_d1
+// so Admin CMS page copy & visibility switches survive re-seeds cleanly.
 // Clean stale public catalog rows so replaced entries never linger across re-seeds
 statements.push('DELETE FROM open_problems;');
 statements.push('DELETE FROM specific_challenges;');
@@ -162,9 +174,10 @@ const CHALLENGE_CORE_KEYS = new Set([
 
 // 4. public_references
 (pub.references ?? []).forEach((ref, idx) => {
+  const refExtra = ref.i18n ? { i18n: ref.i18n } : {};
   statements.push(
-    `INSERT OR REPLACE INTO public_references (id, title, url, type, table2, extraction_counts_json, sort_order) VALUES (` +
-      `${sqlStr(ref.id)}, ${sqlStr(ref.title)}, ${sqlStr(ref.url ?? null)}, ${sqlStr(ref.type ?? null)}, ${ref.table2 ? 1 : 0}, ${sqlJson(ref.extraction_counts ?? {})}, ${idx});`
+    `INSERT OR REPLACE INTO public_references (id, title, url, type, table2, extraction_counts_json, extra_json, sort_order, updated_at) VALUES (` +
+      `${sqlStr(ref.id)}, ${sqlStr(ref.title)}, ${sqlStr(ref.url ?? null)}, ${sqlStr(ref.type ?? null)}, ${ref.table2 ? 1 : 0}, ${sqlJson(ref.extraction_counts ?? {})}, ${sqlJson(refExtra)}, ${idx}, ${sqlStr(now)});`
   );
 });
 

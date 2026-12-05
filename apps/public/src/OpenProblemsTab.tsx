@@ -19,6 +19,7 @@ import {
   TerminologyAlertsPanel,
   XIcon,
   applyTerminologyFixes,
+  pickLocalized,
   useAnimatedPresence,
   useBodyScrollLock,
   useLocale,
@@ -47,6 +48,7 @@ export const OpenProblemsTab: React.FC<{
   totalProblemsCount?: number;
   onRequireAuth?: (reason?: string) => void;
   suspendDetailModal?: boolean;
+  onAdminEditProblem?: (problemId: string) => void;
 }> = ({
   bundle,
   selectedId,
@@ -62,8 +64,9 @@ export const OpenProblemsTab: React.FC<{
   totalProblemsCount,
   onRequireAuth,
   suspendDetailModal = false,
+  onAdminEditProblem,
 }) => {
-  const { t, catLabel, govLabel } = useLocale();
+  const { t, isZh, catLabel, govLabel } = useLocale();
   const [cat, setCat] = useState<'ALL' | CategoryCode>('ALL');
   const [query, setQuery] = useState('');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -489,10 +492,36 @@ export const OpenProblemsTab: React.FC<{
                         {t('problems.chTag', '{count} ch.', { count: cCount })}
                       </span>
                     )}
+                    {onAdminEditProblem && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        className="ed-quick-edit-btn"
+                        title={`Edit ${p.id} in Admin CMS`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAdminEditProblem(p.id);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onAdminEditProblem(p.id);
+                          }
+                        }}
+                      >
+                        <EditIcon size={11} />
+                        <span>{t('cms.quickEdit', 'Edit')}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
-                <div className="ed-card-title">{p.title}</div>
-                <p className="ed-card-excerpt">{p.description}</p>
+                <div className="ed-card-title">
+                  {pickLocalized(p.title, p.i18n?.zh?.title, isZh)}
+                </div>
+                <p className="ed-card-excerpt ed-preline">
+                  {pickLocalized(p.description, p.i18n?.zh?.description, isZh)}
+                </p>
               </button>
             );
           })}
@@ -576,6 +605,17 @@ export const OpenProblemsTab: React.FC<{
               </div>
 
               <div className="ed-inline" style={{ flexShrink: 0, gap: '8px' }}>
+                {onAdminEditProblem && (
+                  <button
+                    type="button"
+                    className="ed-quick-edit-btn"
+                    onClick={() => onAdminEditProblem(renderedProblem.id)}
+                    title={`Edit ${renderedProblem.id} in Admin CMS`}
+                  >
+                    <EditIcon size={12} />
+                    <span>{t('cms.editInCms', 'Edit in CMS')}</span>
+                  </button>
+                )}
                 {navPool.length > 1 && currentIndex >= 0 && (
                   <div
                     className="ed-modal-nav-group"
@@ -637,9 +677,15 @@ export const OpenProblemsTab: React.FC<{
               <div key={renderedProblem.id} className="ed-inspector-content">
                 <div>
                   <h2 className="ed-inspector-title" style={{ marginBottom: '8px' }}>
-                    {renderedProblem.title}
+                    {pickLocalized(renderedProblem.title, renderedProblem.i18n?.zh?.title, isZh)}
                   </h2>
-                  <p className="ed-inspector-body">{renderedProblem.description}</p>
+                  <p className="ed-inspector-body ed-preline">
+                    {pickLocalized(
+                      renderedProblem.description,
+                      renderedProblem.i18n?.zh?.description,
+                      isZh
+                    )}
+                  </p>
                 </div>
 
                 {renderedProblem.detailed_analysis && (
@@ -655,8 +701,15 @@ export const OpenProblemsTab: React.FC<{
                         >
                           {t('problems.landscape', 'Core Problem & Current Landscape')}
                         </div>
-                        <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}>
-                          {renderedProblem.detailed_analysis.problem_landscape}
+                        <p
+                          className="ed-muted ed-preline"
+                          style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}
+                        >
+                          {pickLocalized(
+                            renderedProblem.detailed_analysis.problem_landscape,
+                            renderedProblem.i18n?.zh?.detailed_analysis?.problem_landscape,
+                            isZh
+                          )}
                         </p>
                       </div>
                       <div>
@@ -666,8 +719,15 @@ export const OpenProblemsTab: React.FC<{
                         >
                           {t('problems.existingAttempts', 'Existing Attempts & Limitations')}
                         </div>
-                        <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}>
-                          {renderedProblem.detailed_analysis.existing_attempts}
+                        <p
+                          className="ed-muted ed-preline"
+                          style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}
+                        >
+                          {pickLocalized(
+                            renderedProblem.detailed_analysis.existing_attempts,
+                            renderedProblem.i18n?.zh?.detailed_analysis?.existing_attempts,
+                            isZh
+                          )}
                         </p>
                       </div>
                       <div>
@@ -677,8 +737,15 @@ export const OpenProblemsTab: React.FC<{
                         >
                           {t('problems.outlook', 'Short-Term & Long-Term Outlook')}
                         </div>
-                        <p className="ed-muted" style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}>
-                          {renderedProblem.detailed_analysis.outlook}
+                        <p
+                          className="ed-muted ed-preline"
+                          style={{ fontSize: '13.5px', lineHeight: 1.62, margin: 0 }}
+                        >
+                          {pickLocalized(
+                            renderedProblem.detailed_analysis.outlook,
+                            renderedProblem.i18n?.zh?.detailed_analysis?.outlook,
+                            isZh
+                          )}
                         </p>
                       </div>
                     </div>
@@ -756,7 +823,10 @@ export const OpenProblemsTab: React.FC<{
                       {t('problems.researchTargets', 'Research Targets')}
                     </span>
                     <ul style={{ margin: 0, paddingInlineStart: '18px', display: 'grid', gap: '4px' }}>
-                      {renderedProblem.research_targets.map((rt, idx) => (
+                      {(isZh && renderedProblem.i18n?.zh?.research_targets?.length
+                        ? renderedProblem.i18n.zh.research_targets
+                        : renderedProblem.research_targets
+                      ).map((rt, idx) => (
                         <li key={idx} className="ed-small ed-muted">
                           {rt}
                         </li>
@@ -771,7 +841,10 @@ export const OpenProblemsTab: React.FC<{
                       {t('problems.stakeholdersHeading', 'Stakeholders')}
                     </span>
                     <div className="ed-chip-row">
-                      {renderedProblem.stakeholders.map((st) => (
+                      {(isZh && renderedProblem.i18n?.zh?.stakeholders?.length
+                        ? renderedProblem.i18n.zh.stakeholders
+                        : renderedProblem.stakeholders
+                      ).map((st) => (
                         <span key={st} className="ed-tag">
                           {st}
                         </span>
