@@ -131,6 +131,14 @@ export const ModerationQueueTab: React.FC<{
 
   useBodyScrollLock(Boolean(activePublish || decidingProposal || activeDetail));
 
+  const closeDetailDrawer = () => {
+    detailReqSeq.current += 1;
+    setActiveDetail(null);
+    setDetailHistory(null);
+    setDetailError(null);
+    setDetailLoading(false);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -139,7 +147,7 @@ export const ModerationQueueTab: React.FC<{
       } else if (decidingProposal) {
         setDecidingProposal(null);
       } else if (activeDetail) {
-        setActiveDetail(null);
+        closeDetailDrawer();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -173,7 +181,7 @@ export const ModerationQueueTab: React.FC<{
 
   const openPublishModal = (p: StoredProposal) => {
     const existingTarget = openProblems.find((op) => op.id === p.target_problem_ids[0]);
-    setActiveDetail(null);
+    closeDetailDrawer();
     setActivePublish(p);
     setPubTitle(p.proposed_title || existingTarget?.title || '');
     setPubDesc(p.proposed_description || existingTarget?.description || '');
@@ -199,7 +207,7 @@ export const ModerationQueueTab: React.FC<{
     p: StoredProposal,
     status: 'needs_revision' | 'deferred' | 'rejected' | 'spam'
   ) => {
-    setActiveDetail(null);
+    closeDetailDrawer();
     setDecidingProposal({ proposal: p, status });
     setDecideReason('');
     setDecidePublic(false);
@@ -302,8 +310,7 @@ export const ModerationQueueTab: React.FC<{
       if (kind === 'proposal') {
         await adminApi.deleteProposal(id);
         if (activeDetail?.id === id) {
-          setActiveDetail(null);
-          setDetailHistory(null);
+          closeDetailDrawer();
         }
       } else {
         await adminApi.deleteReview(id);
@@ -382,7 +389,7 @@ export const ModerationQueueTab: React.FC<{
     });
   }, [processedProposals, processedStatusFilter, processedSearch]);
 
-  const detailProposal = detailHistory?.proposal ?? activeDetail;
+  const detailProposal = activeDetail ? (detailHistory?.proposal ?? activeDetail) : null;
 
   return (
     <div className="ed-stack">
@@ -822,7 +829,7 @@ export const ModerationQueueTab: React.FC<{
           <>
             <div
               className="ed-drawer-backdrop"
-              onClick={() => setActiveDetail(null)}
+              onClick={closeDetailDrawer}
               aria-hidden="true"
             />
             <aside
@@ -854,7 +861,7 @@ export const ModerationQueueTab: React.FC<{
                   type="button"
                   className="ed-btn is-ghost is-sm"
                   aria-label="Close detail drawer"
-                  onClick={() => setActiveDetail(null)}
+                  onClick={closeDetailDrawer}
                 >
                   <XIcon size={16} />
                 </button>
@@ -1234,7 +1241,7 @@ export const ModerationQueueTab: React.FC<{
                   <button
                     type="button"
                     className="ed-btn is-sm"
-                    onClick={() => setActiveDetail(null)}
+                    onClick={closeDetailDrawer}
                   >
                     Close
                   </button>
