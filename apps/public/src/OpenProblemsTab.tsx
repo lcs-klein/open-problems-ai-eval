@@ -9,7 +9,6 @@ import {
   ChevronRightIcon,
   CopyButton,
   EditIcon,
-  GOVERNANCE_LABELS,
   LockIcon,
   MessageSquareIcon,
   PlusIcon,
@@ -66,7 +65,7 @@ export const OpenProblemsTab: React.FC<{
   suspendDetailModal = false,
   onAdminEditProblem,
 }) => {
-  const { t, isZh, catLabel, govLabel } = useLocale();
+  const { t, isZh, catLabel } = useLocale();
   const [cat, setCat] = useState<'ALL' | CategoryCode>('ALL');
   const [query, setQuery] = useState('');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -757,30 +756,6 @@ export const OpenProblemsTab: React.FC<{
                   onFixTerms={() => handleProposeTermFix(renderedProblem)}
                   fixLabel={t('term.restoreLocked', 'Restore Locked Terms')}
                 />
-
-                <div className="ed-lineage-box" style={{ gap: '6px' }}>
-                  <div className="ed-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                    <span className="ed-section-label">
-                      {t('problems.kv.governance', 'Governance')}
-                    </span>
-                    <span className="ed-tag">
-                      {govLabel(
-                        renderedProblem.governance.status,
-                        GOVERNANCE_LABELS[renderedProblem.governance.status] ??
-                          renderedProblem.governance.status
-                      )}
-                      {renderedProblem.governance.moderator_signoff.moderator_name
-                        ? ` · ${renderedProblem.governance.moderator_signoff.moderator_name} (${renderedProblem.governance.moderator_signoff.decision_date})`
-                        : ''}
-                    </span>
-                  </div>
-                  <p className="ed-small ed-muted" style={{ margin: 0, lineHeight: 1.5 }}>
-                    {t(
-                      'problems.govHelp',
-                      'Open problems are anchored to the paper. Community revisions and additions are reviewed by human editors before publication.'
-                    )}
-                  </p>
-                </div>
 
                 {renderedProblem.lineage.type !== 'manuscript_v2' &&
                   (renderedProblem.lineage.what_changed || renderedProblem.lineage.why_changed) && (
