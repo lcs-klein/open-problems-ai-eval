@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   checkTerminology,
   type AuthUser,
@@ -15,6 +16,7 @@ import {
   TrashIcon,
   XIcon,
   applyTerminologyFixes,
+  useBodyScrollLock,
 } from '@opae/ui';
 import { ApiError, adminApi } from '../api/client';
 
@@ -52,6 +54,8 @@ export const ModerationQueueTab: React.FC<{
   } | null>(null);
   const [decideReason, setDecideReason] = useState('');
   const [decidePublic, setDecidePublic] = useState(false);
+
+  useBodyScrollLock(Boolean(activePublish || decidingProposal));
 
   const openPublishModal = (p: StoredProposal) => {
     const existingTarget = openProblems.find((op) => op.id === p.target_problem_ids[0]);
@@ -449,15 +453,17 @@ export const ModerationQueueTab: React.FC<{
       </section>
       </div>
 
-      {/* One-Click Publish Drawer */}
-      {activePublish && (
-        <>
-          <div
-            className="ed-drawer-backdrop"
-            onClick={() => setActivePublish(null)}
-            aria-hidden="true"
-          />
-          <aside className="ed-drawer" role="dialog" aria-modal="true" aria-label="Approve and Publish Proposal">
+      {/* One-Click Publish Drawer (portaled to document.body so viewport fixed positioning is never trapped) */}
+      {activePublish &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              className="ed-drawer-backdrop"
+              onClick={() => setActivePublish(null)}
+              aria-hidden="true"
+            />
+            <aside className="ed-drawer" role="dialog" aria-modal="true" aria-label="Approve and Publish Proposal">
             <div className="ed-drawer-head">
               <div>
                 <span className="ed-section-label">
@@ -672,18 +678,21 @@ export const ModerationQueueTab: React.FC<{
               </div>
             </div>
           </aside>
-        </>
+        </>,
+        document.body
       )}
 
-      {/* Defer / Reject Modal */}
-      {decidingProposal && (
-        <>
-          <div
-            className="ed-drawer-backdrop"
-            onClick={() => setDecidingProposal(null)}
-            aria-hidden="true"
-          />
-          <aside className="ed-drawer" role="dialog" aria-modal="true" style={{ maxWidth: '480px' }}>
+      {/* Defer / Reject Modal (portaled to document.body) */}
+      {decidingProposal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              className="ed-drawer-backdrop"
+              onClick={() => setDecidingProposal(null)}
+              aria-hidden="true"
+            />
+            <aside className="ed-drawer" role="dialog" aria-modal="true" style={{ maxWidth: '480px' }}>
             <div className="ed-drawer-head">
               <h2 className="ed-panel-title">
                 {decidingProposal.status === 'needs_revision'
@@ -745,7 +754,8 @@ export const ModerationQueueTab: React.FC<{
               </div>
             </form>
           </aside>
-        </>
+        </>,
+        document.body
       )}
     </div>
   );

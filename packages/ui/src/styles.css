@@ -2997,18 +2997,15 @@ button.ed-tag.is-ink:hover {
 }
 
 .ed-tab-stage {
-  animation: ed-tab-slide-up 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: ed-tab-slide-up 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ed-substage-enter {
-  animation: ed-substage-slide-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: ed-substage-slide-up 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ed-portal-stage {
-  animation: ed-portal-slide-up 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: ed-portal-slide-up 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes ed-tab-slide-up {
