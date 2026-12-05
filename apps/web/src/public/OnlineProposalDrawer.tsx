@@ -576,22 +576,22 @@ export const OnlineProposalDrawer: React.FC<{
                   <span className="ed-field-error">{showError('proposed_title')}</span>
                 )}
               </label>
-
-              {!isRetire && (
-                <label className="ed-field">
-                  {t('drawer.proposedDesc', 'Description (optional)')}
-                  <textarea
-                    className="ed-textarea"
-                    value={draft.proposed_description}
-                    onChange={(e) => setDraft({ ...draft, proposed_description: e.target.value })}
-                    placeholder={t(
-                      'drawer.descPlaceholder',
-                      'Briefly describe the research question, core obstacle, and practical relevance...'
-                    )}
-                  />
-                </label>
-              )}
             </>
+          )}
+
+          {!isRetire && (
+            <label className="ed-field">
+              {t('drawer.proposedDesc', 'Description (optional)')}
+              <textarea
+                className="ed-textarea"
+                value={draft.proposed_description}
+                onChange={(e) => setDraft({ ...draft, proposed_description: e.target.value })}
+                placeholder={t(
+                  'drawer.descPlaceholder',
+                  'Briefly describe the research question, core obstacle, and practical relevance...'
+                )}
+              />
+            </label>
           )}
 
           <TerminologyAlertsPanel
@@ -601,25 +601,16 @@ export const OnlineProposalDrawer: React.FC<{
           />
 
           <label className="ed-field">
-            {isFocusedClaim
-              ? t('drawer.claimNote', 'Note / Suggested Change (required, ≥ 15 chars)')
-              : t('drawer.whyChanged', 'Reason for Change (required, ≥ 15 chars)')}
+            {t('drawer.whyChanged', 'Reason for Change (required, ≥ 15 chars)')}
             <textarea
               className="ed-textarea"
               value={draft.why_changed}
               onBlur={() => markTouched('why_changed')}
               onChange={(e) => setDraft({ ...draft, why_changed: e.target.value })}
-              placeholder={
-                isFocusedClaim
-                  ? t(
-                      'drawer.claimNotePlaceholder',
-                      'e.g. Our group plans to build a benchmark for this challenge, or we suggest narrowing its scope...'
-                    )
-                  : t(
-                      'drawer.whyPlaceholder',
-                      'Briefly explain your suggested edit, claim plan, or what should be clarified...'
-                    )
-              }
+              placeholder={t(
+                'drawer.whyPlaceholder',
+                'Briefly explain your suggested edit, claim plan, or what should be clarified...'
+              )}
             />
             {showError('why_changed') && (
               <span className="ed-field-error">{showError('why_changed')}</span>
@@ -675,36 +666,20 @@ export const OnlineProposalDrawer: React.FC<{
             {advancedOpen && (
               <div className="ed-disclosure-body">
                 {isFocusedClaim && (
-                  <>
-                    <label className="ed-field">
-                      {t('drawer.editChallengeTitle', 'Suggest Revised Challenge Title (optional)')}
-                      <input
-                        type="text"
-                        className="ed-input"
-                        value={draft.proposed_title}
-                        onBlur={() => markTouched('proposed_title')}
-                        onChange={(e) => setDraft({ ...draft, proposed_title: e.target.value })}
-                        placeholder={t('drawer.titlePlaceholder', 'Concise, clear title...')}
-                      />
-                      {showError('proposed_title') && (
-                        <span className="ed-field-error">{showError('proposed_title')}</span>
-                      )}
-                    </label>
-                    <label className="ed-field">
-                      {t('drawer.editChallengeDesc', 'Additional Notes / Context (optional)')}
-                      <textarea
-                        className="ed-textarea"
-                        value={draft.proposed_description}
-                        onChange={(e) =>
-                          setDraft({ ...draft, proposed_description: e.target.value })
-                        }
-                        placeholder={t(
-                          'drawer.descPlaceholder',
-                          'Briefly describe the research question, core obstacle, and practical relevance...'
-                        )}
-                      />
-                    </label>
-                  </>
+                  <label className="ed-field">
+                    {t('drawer.editChallengeTitle', 'Suggest Revised Challenge Title (optional)')}
+                    <input
+                      type="text"
+                      className="ed-input"
+                      value={draft.proposed_title}
+                      onBlur={() => markTouched('proposed_title')}
+                      onChange={(e) => setDraft({ ...draft, proposed_title: e.target.value })}
+                      placeholder={t('drawer.titlePlaceholder', 'Concise, clear title...')}
+                    />
+                    {showError('proposed_title') && (
+                      <span className="ed-field-error">{showError('proposed_title')}</span>
+                    )}
+                  </label>
                 )}
 
                 <label className="ed-field">
