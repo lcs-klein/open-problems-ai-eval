@@ -381,8 +381,8 @@ a.ed-brand:hover {
 
 .ed-brand-divider {
   width: 1px;
-  height: 40px;
-  background: var(--ed-border-strong);
+  height: 36px;
+  background: rgba(7, 37, 53, 0.35);
   flex-shrink: 0;
 }
 
@@ -396,7 +396,11 @@ a.ed-brand:hover {
   line-height: 1.24;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--ed-ink);
+  color: #072535;
+  background: linear-gradient(52deg, #072535 0%, #072535 54%, #371231 82%, #57062f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 /* Full-Bleed Institutional Deep Navy Hero (ai-evaluation.org/research-agenda) */

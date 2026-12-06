@@ -18,14 +18,33 @@ const baseProps = (size: number, className?: string) => ({
   'aria-hidden': true,
 });
 
-export const EditorialMark: React.FC<IconProps> = ({ size = 38, className }) => (
-  <svg width={size} height={size} viewBox="0 0 44 44" fill="none" className={className} aria-hidden="true">
-    <circle cx="22" cy="22" r="19.5" stroke="var(--ed-ink, #051e32)" strokeWidth="1.45" />
-    <circle cx="19" cy="18.5" r="13.5" stroke="var(--ed-accent, #5b1f3a)" strokeWidth="1.35" />
-    <circle cx="27.5" cy="27.5" r="9.5" stroke="var(--ed-ink, #051e32)" strokeWidth="1.35" />
-    <circle cx="19.5" cy="22" r="4.2" stroke="var(--ed-accent, #5b1f3a)" strokeWidth="1.3" />
-  </svg>
-);
+export const EditorialMark: React.FC<IconProps> = ({ size = 38, className }) => {
+  const gradId = React.useId();
+  return (
+    <svg width={size} height={size} viewBox="0 0 44 44" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient
+          id={gradId}
+          gradientUnits="userSpaceOnUse"
+          x1="25"
+          y1="13"
+          x2="19"
+          y2="31"
+        >
+          <stop offset="0%" stopColor="#57062f" />
+          <stop offset="52%" stopColor="#2e1532" />
+          <stop offset="100%" stopColor="#072535" />
+        </linearGradient>
+      </defs>
+      <g stroke={`url(#${gradId})`}>
+        <circle cx="22" cy="22" r="20.2" strokeWidth="1.5" />
+        <circle cx="14.3" cy="18.2" r="11.65" strokeWidth="1.4" />
+        <circle cx="32.2" cy="27.6" r="8.5" strokeWidth="1.4" />
+        <circle cx="20.6" cy="21.0" r="4.9" strokeWidth="1.35" />
+      </g>
+    </svg>
+  );
+};
 
 export const SearchIcon: React.FC<IconProps> = ({ size = 15, className }) => (
   <svg {...baseProps(size, className)}>
