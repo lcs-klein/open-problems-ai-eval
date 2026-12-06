@@ -66,6 +66,89 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
     ],
   },
   {
+    id: 'guide',
+    title: 'Platform Guide & Traceability / Provenance',
+    fields: [
+      {
+        key: 'guide.home.lead',
+        label: 'Home Guide Strip Lead',
+        defaultEn: 'How this platform works:',
+      },
+      {
+        key: 'guide.home.summary',
+        label: 'Home Guide Strip Summary (supports {problems}, {challenges}, {sources})',
+        defaultEn:
+          '{problems} Open Problems from the paper anchored to {challenges} community-improvable Challenges and {sources} Sources.',
+        multiline: true,
+      },
+      {
+        key: 'guide.home.toggleOpen',
+        label: 'Home Guide Expand Button',
+        defaultEn: 'How to use & provenance',
+      },
+      {
+        key: 'guide.home.toggleClose',
+        label: 'Home Guide Collapse Button',
+        defaultEn: 'Hide guide',
+      },
+      {
+        key: 'guide.home.usageTitle',
+        label: 'Home Guide Card 1 Heading',
+        defaultEn: 'How to Use This Platform',
+      },
+      {
+        key: 'guide.home.usageIntro',
+        label: 'Home Guide Intro (supports {problems}, {challenges})',
+        defaultEn:
+          'The agenda follows a three-tier structure: 7 overarching categories (Foundations, Techniques, Validity, Deployment, Lifecycle, Institutions, Purpose), {problems} Open Problems, and {challenges} Specific Challenges.',
+        multiline: true,
+      },
+      {
+        key: 'guide.home.usageDiff',
+        label: 'Home Guide: Open Problems vs. Specific Challenges',
+        defaultEn:
+          'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are concrete, actionable research directions nested under—and occasionally bridging across—those Open Problems.',
+        multiline: true,
+      },
+      {
+        key: 'guide.home.usageEngage',
+        label: 'Home Guide: How to Engage',
+        defaultEn:
+          'How to engage: Click any Open Problem to read its Section 4 analysis, linked literature, and mapped challenges, or use Submit a proposal to suggest wording revisions, add new challenges, or claim an existing challenge. All submissions undergo human editorial review before publication.',
+        multiline: true,
+      },
+      {
+        key: 'guide.home.provenanceTitle',
+        label: 'Home Guide Card 2 Heading (supports {problems})',
+        defaultEn: 'Paper Version & Provenance ({problems} Open Problems)',
+      },
+      {
+        key: 'guide.home.paperVersion',
+        label: 'Home Guide: Paper Version (supports {problems}, {version})',
+        defaultEn:
+          'Paper version: The {problems} Open Problems currently displayed correspond to the November 30, 2026 pre-release draft of Open Problems in AI Evaluation ({version}). As the manuscript and community deliberations progress, the platform evolves through versioned updates.',
+        multiline: true,
+      },
+      {
+        key: 'guide.home.selectionProcess',
+        label: 'Home Guide: Selection Process (supports {problems})',
+        defaultEn:
+          'How the {problems} problems were selected: Rather than relying on automated bibliometric clustering, the general problems were developed through a top-down, expert-led process structured around 7 meta-research categories (adapted from Ioannidis et al., 2015). Academic directors of the International Programme on AI Evaluation drafted an initial list, cross-checked it against 28 forward-looking agendas, funding calls, and position papers (Table 2) to form 35 problems, and iterated with all co-authors against the broader literature to arrive at the {problems} problems in Section 4.',
+        multiline: true,
+      },
+      {
+        key: 'guide.detailsOpen',
+        label: 'Challenges/Sources Expand Button',
+        defaultEn: 'Source & selection details',
+      },
+      {
+        key: 'guide.detailsClose',
+        label: 'Challenges/Sources Collapse Button',
+        defaultEn: 'Hide details',
+      },
+    ],
+  },
+  {
     id: 'sections',
     title: 'Section Headings & In-Page Notices',
     fields: [
@@ -88,9 +171,21 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
       },
       {
         key: 'challenges.noticeBody',
-        label: 'Challenges Notice Body',
+        label: 'Challenges Summary Line (supports {count}, {problems})',
         defaultEn:
-          'Unlike the open problems from the paper, these specific challenges are preliminary entries open for community refinement and ownership.',
+          '{count} preliminary research challenges derived from the {problems} Open Problems—open for community refinement and ownership.',
+        multiline: true,
+      },
+      {
+        key: 'challenges.provenanceTitle',
+        label: 'Challenges Provenance Heading',
+        defaultEn: 'Traceability & Provenance',
+      },
+      {
+        key: 'challenges.provenanceBody',
+        label: 'Challenges Provenance Paragraph (supports {count}, {problems}, {near}, {medium}, {long})',
+        defaultEn:
+          'These {count} entries are specific research challenges (not {count} standalone papers) systematically distilled from Section 4 of the companion paper and its cited literature. For each of the {problems} Open Problems, three preliminary seed challenges were formulated across distinct time horizons—{near} near-term (6–18 months), {medium} medium-term methodological (1–3 years), and {long} long-term foundational challenges. Every challenge links back to its parent Open Problem (with cross-links where relevant) and cites 2–3 supporting references from the corresponding manuscript subsection. Unlike the Open Problems from the paper, these challenges are starting points meant to be claimed, refined, split, merged, or expanded by the community; click Claim / Update to propose changes, all of which are reviewed by human editors before publication.',
         multiline: true,
       },
       {
@@ -106,10 +201,27 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
         multiline: true,
       },
       {
+        key: 'sources.noticeLead',
+        label: 'Sources Notice Lead',
+        defaultEn: 'Literature & initiatives catalog:',
+      },
+      {
         key: 'sources.scopeNote',
-        label: 'Sources Scope Notice',
+        label: 'Sources Summary Line (supports {count}, {table2})',
         defaultEn:
-          'This catalog brings together the references cited in the paper alongside related research programmes and funding initiatives listed in Table 2.',
+          '{count} references cited across the manuscript alongside {table2} core and adjacent programmes from Table 2.',
+        multiline: true,
+      },
+      {
+        key: 'sources.provenanceTitle',
+        label: 'Sources Provenance Heading',
+        defaultEn: 'Traceability & Provenance',
+      },
+      {
+        key: 'sources.provenanceBody',
+        label: 'Sources Provenance Paragraph (supports {count}, {table2})',
+        defaultEn:
+          'This catalog consolidates {count} public sources that ground the agenda: over 450 academic papers, technical reports, and policy documents cited across Section 4 of the companion paper, together with {table2} forward-looking core and adjacent sources compiled in Table 2 (including international evaluation programmes, funding calls, workshops, coalitions, and benchmark-methodology reviews). Use the Table 2 Initiatives & Papers filter below to inspect those {table2} agenda-setting sources directly, or click any linked problem badge to trace how each reference informs specific Open Problems.',
         multiline: true,
       },
       {

@@ -4,6 +4,7 @@ import {
   ArrowRightIcon,
   ArrowUpRightIcon,
   ChevronDownIcon,
+  CollapsibleGuideStrip,
   CopyButton,
   DownloadIcon,
   EditIcon,
@@ -58,6 +59,36 @@ export const SourcesTab: React.FC<{
 
   return (
     <div className="ed-stack">
+      <CollapsibleGuideStrip
+        lead={t('sources.noticeLead', 'Literature & initiatives catalog:')}
+        summary={t(
+          'sources.scopeNote',
+          '{count} references cited across the manuscript alongside {table2} core and adjacent programmes from Table 2.',
+          {
+            count: bundle.references.length,
+            table2: table2Count,
+          }
+        )}
+        openLabel={t('guide.detailsOpen', 'Source & selection details')}
+        closeLabel={t('guide.detailsClose', 'Hide details')}
+      >
+        <div className="ed-stack" style={{ gap: '6px' }}>
+          <span className="ed-section-label">
+            {t('sources.provenanceTitle', 'Traceability & Provenance')}
+          </span>
+          <p className="ed-guide-text ed-preline">
+            {t(
+              'sources.provenanceBody',
+              'This catalog consolidates {count} public sources that ground the agenda: over 450 academic papers, technical reports, and policy documents cited across Section 4 of the companion paper, together with {table2} forward-looking core and adjacent sources compiled in Table 2 (including international evaluation programmes, funding calls, workshops, coalitions, and benchmark-methodology reviews). Use the Table 2 Initiatives & Papers filter below to inspect those {table2} agenda-setting sources directly, or click any linked problem badge to trace how each reference informs specific Open Problems.',
+              {
+                count: bundle.references.length,
+                table2: table2Count,
+              }
+            )}
+          </p>
+        </div>
+      </CollapsibleGuideStrip>
+
       <div className="ed-toolbar" style={{ marginBottom: 0 }}>
         <div className="ed-toolbar-top">
           <div className="ed-search-wrap">
@@ -99,15 +130,6 @@ export const SourcesTab: React.FC<{
             </button>
           </div>
         </div>
-      </div>
-
-      <div className="ed-notice">
-        <span className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
-          {t(
-            'sources.scopeNote',
-            'This catalog brings together the references cited in the paper alongside related research programmes and funding initiatives listed in Table 2. Use the Table 2 filter to view those entries.'
-          )}
-        </span>
       </div>
 
       {highlightedSourceId && (

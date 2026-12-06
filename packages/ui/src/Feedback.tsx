@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { CheckIcon, CopyIcon } from './Icons';
+import React, { useEffect, useId, useState } from 'react';
+import { CheckIcon, ChevronDownIcon, CopyIcon } from './Icons';
 
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -79,5 +79,48 @@ export const Toast: React.FC<{
       <CheckIcon size={14} />
       <span>{message}</span>
     </div>
+  );
+};
+
+export const CollapsibleGuideStrip: React.FC<{
+  lead: string;
+  summary: string;
+  openLabel: string;
+  closeLabel: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}> = ({ lead, summary, openLabel, closeLabel, defaultOpen = false, children }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const panelId = useId();
+
+  return (
+    <section className="ed-guide-strip" aria-label={lead.replace(/[:：]\s*$/, '')}>
+      <div className="ed-guide-bar">
+        <span className="ed-guide-summary">
+          <strong>{lead}</strong> {summary}
+        </span>
+        <button
+          type="button"
+          className="ed-guide-toggle"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span>{open ? closeLabel : openLabel}</span>
+          <span className="ed-guide-chevron" aria-hidden="true">
+            <ChevronDownIcon size={13} />
+          </span>
+        </button>
+      </div>
+      <div
+        id={panelId}
+        className={`ed-guide-collapse ${open ? 'is-open' : ''}`}
+        aria-hidden={!open}
+      >
+        <div className="ed-guide-collapse-inner">
+          <div className="ed-guide-body">{children}</div>
+        </div>
+      </div>
+    </section>
   );
 };

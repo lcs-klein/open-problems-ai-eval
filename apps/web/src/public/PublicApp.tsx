@@ -12,7 +12,6 @@ import {
   ChevronDownIcon,
   EditIcon,
   EditorialMark,
-  LanguageToggle,
   LocaleProvider,
   LockIcon,
   LogInIcon,
@@ -81,7 +80,14 @@ const PublicAppShell: React.FC<{
   onGoAdmin: (adminHash?: string) => void;
   onPreloadAdmin?: () => void;
 }> = ({ onGoAdmin, onPreloadAdmin }) => {
-  const { t, isZh, setOverrides } = useLocale();
+  const { t, isZh, setLocale, setOverrides } = useLocale();
+
+  // Temporarily keep the Cloudflare online site in English while the language toggle is hidden
+  useEffect(() => {
+    if (isZh) {
+      setLocale('en');
+    }
+  }, [isZh, setLocale]);
   const initialRoute = parseHash();
 
   const [bundle, setBundle] = useState<PublicBundle | null>(null);
@@ -860,8 +866,7 @@ const PublicAppShell: React.FC<{
                 <span>{t('auth.signInRegister', 'Sign In / Register')}</span>
               </button>
             )}
-
-              <LanguageToggle />
+              {/* LanguageToggle temporarily hidden for Cloudflare online deployment */}
             </div>
           </div>
         </div>
@@ -1010,6 +1015,8 @@ const PublicAppShell: React.FC<{
               onNotify={setToast}
               isPreviewLocked={isPreviewLocked}
               totalProblemsCount={totalOpenProblems}
+              totalChallengesCount={totalChallenges}
+              totalSourcesCount={totalRefs}
               onRequireAuth={(reason) => openAuthPrompt(reason ?? null, 'login')}
               suspendDetailModal={drawerOpen}
               onAdminEditProblem={

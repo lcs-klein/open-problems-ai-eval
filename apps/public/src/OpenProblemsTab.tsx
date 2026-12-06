@@ -7,6 +7,7 @@ import {
   BookOpenIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CollapsibleGuideStrip,
   CopyButton,
   EditIcon,
   LockIcon,
@@ -45,6 +46,8 @@ export const OpenProblemsTab: React.FC<{
   onNotify: (msg: string) => void;
   isPreviewLocked?: boolean;
   totalProblemsCount?: number;
+  totalChallengesCount?: number;
+  totalSourcesCount?: number;
   onRequireAuth?: (reason?: string) => void;
   suspendDetailModal?: boolean;
   onAdminEditProblem?: (problemId: string) => void;
@@ -61,6 +64,8 @@ export const OpenProblemsTab: React.FC<{
   onNotify,
   isPreviewLocked = false,
   totalProblemsCount,
+  totalChallengesCount,
+  totalSourcesCount,
   onRequireAuth,
   suspendDetailModal = false,
   onAdminEditProblem,
@@ -285,8 +290,88 @@ export const OpenProblemsTab: React.FC<{
     onSelectProblem('');
   };
 
+  const guideProblemCount = totalProblemsCount ?? bundle.open_problems.length;
+  const guideChallengeCount = totalChallengesCount ?? bundle.specific_challenges.length;
+  const guideSourceCount = totalSourcesCount ?? bundle.references.length;
+  const currentVersion = bundle.participation.current_version;
+
   return (
-    <div className="ed-forum-grid is-two-col">
+    <div className="ed-stack" style={{ gap: '16px' }}>
+      <CollapsibleGuideStrip
+        lead={t('guide.home.lead', 'How this platform works:')}
+        summary={t(
+          'guide.home.summary',
+          '{problems} Open Problems from the paper anchored to {challenges} community-improvable Challenges and {sources} Sources.',
+          {
+            problems: guideProblemCount,
+            challenges: guideChallengeCount,
+            sources: guideSourceCount,
+          }
+        )}
+        openLabel={t('guide.home.toggleOpen', 'How to use & provenance')}
+        closeLabel={t('guide.home.toggleClose', 'Hide guide')}
+      >
+        <div className="ed-guide-grid">
+          <div className="ed-guide-card">
+            <span className="ed-section-label">
+              {t('guide.home.usageTitle', 'How to Use This Platform')}
+            </span>
+            <p className="ed-guide-text ed-preline">
+              {t(
+                'guide.home.usageIntro',
+                'The agenda follows a three-tier structure: 7 overarching categories (Foundations, Techniques, Validity, Deployment, Lifecycle, Institutions, Purpose), {problems} Open Problems, and {challenges} Specific Challenges.',
+                {
+                  problems: guideProblemCount,
+                  challenges: guideChallengeCount,
+                }
+              )}
+            </p>
+            <ul className="ed-guide-list">
+              <li className="ed-preline">
+                {t(
+                  'guide.home.usageDiff',
+                  'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are concrete, actionable research directions nested under—and occasionally bridging across—those Open Problems.'
+                )}
+              </li>
+              <li className="ed-preline">
+                {t(
+                  'guide.home.usageEngage',
+                  'How to engage: Click any Open Problem to read its Section 4 analysis, linked literature, and mapped challenges, or use Submit a proposal to suggest wording revisions, add new challenges, or claim an existing challenge. All submissions undergo human editorial review before publication.'
+                )}
+              </li>
+            </ul>
+          </div>
+
+          <div className="ed-guide-card">
+            <span className="ed-section-label">
+              {t('guide.home.provenanceTitle', 'Paper Version & Provenance ({problems} Open Problems)', {
+                problems: guideProblemCount,
+              })}
+            </span>
+            <p className="ed-guide-text ed-preline">
+              {t(
+                'guide.home.paperVersion',
+                'Paper version: The {problems} Open Problems currently displayed correspond to the November 30, 2026 pre-release draft of Open Problems in AI Evaluation ({version}). As the manuscript and community deliberations progress, the platform evolves through versioned updates.',
+                {
+                  problems: guideProblemCount,
+                  version: currentVersion,
+                }
+              )}
+            </p>
+            <p className="ed-guide-text ed-preline">
+              {t(
+                'guide.home.selectionProcess',
+                'How the {problems} problems were selected: Rather than relying on automated bibliometric clustering, the general problems were developed through a top-down, expert-led process structured around 7 meta-research categories (adapted from Ioannidis et al., 2015). Academic directors of the International Programme on AI Evaluation drafted an initial list, cross-checked it against 28 forward-looking agendas, funding calls, and position papers (Table 2) to form 35 problems, and iterated with all co-authors against the broader literature to arrive at the {problems} problems in Section 4.',
+                {
+                  problems: guideProblemCount,
+                }
+              )}
+            </p>
+          </div>
+        </div>
+      </CollapsibleGuideStrip>
+
+      <div className="ed-forum-grid is-two-col">
       {/* Left Minimalist Sidebar */}
       <aside
         className={`ed-sidebar ed-desktop-filters ${mobileFiltersOpen ? '' : 'is-collapsed'}`}
@@ -957,6 +1042,7 @@ export const OpenProblemsTab: React.FC<{
           </div>,
           document.body
         )}
+      </div>
     </div>
   );
 };

@@ -3,6 +3,7 @@ import type { CategoryCode, PublicBundle, SpecificChallenge } from '@opae/core';
 import {
   ArrowUpRightIcon,
   BookOpenIcon,
+  CollapsibleGuideStrip,
   EditIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -46,6 +47,25 @@ export const ChallengesTab: React.FC<{
     () => Array.from(new Set(bundle.specific_challenges.map((c) => c.kind))).sort(),
     [bundle.specific_challenges]
   );
+
+  const horizonCounts = useMemo(() => {
+    let near = 0;
+    let medium = 0;
+    let long = 0;
+    for (const c of bundle.specific_challenges) {
+      const k = `${c.kind ?? ''} ${c.tractability ?? ''}`.toLowerCase();
+      if (k.includes('near-term') || k.includes('near term')) near += 1;
+      else if (k.includes('medium-term') || k.includes('medium term')) medium += 1;
+      else if (
+        k.includes('long-term') ||
+        k.includes('long term') ||
+        k.includes('foundational')
+      ) {
+        long += 1;
+      }
+    }
+    return { near, medium, long };
+  }, [bundle.specific_challenges]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -99,17 +119,38 @@ export const ChallengesTab: React.FC<{
 
   return (
     <div className="ed-stack">
-      <div className="ed-notice">
-        <span className="ed-small ed-muted" style={{ lineHeight: 1.55 }}>
-          <strong style={{ color: 'var(--ed-ink)' }}>
-            {t('challenges.noticeLead', 'Community-improvable proposals:')}
-          </strong>{' '}
-          {t(
-            'challenges.noticeBody',
-            'Unlike the open problems from the paper, these specific challenges are preliminary entries open for community refinement and ownership. Click Claim / Update to propose an owner or wording change—all updates are reviewed by human editors before publication.'
-          )}
-        </span>
-      </div>
+      <CollapsibleGuideStrip
+        lead={t('challenges.noticeLead', 'Community-improvable proposals:')}
+        summary={t(
+          'challenges.noticeBody',
+          '{count} preliminary research challenges derived from the {problems} Open Problems—open for community refinement and ownership.',
+          {
+            count: bundle.specific_challenges.length,
+            problems: bundle.open_problems.length,
+          }
+        )}
+        openLabel={t('guide.detailsOpen', 'Source & selection details')}
+        closeLabel={t('guide.detailsClose', 'Hide details')}
+      >
+        <div className="ed-stack" style={{ gap: '6px' }}>
+          <span className="ed-section-label">
+            {t('challenges.provenanceTitle', 'Traceability & Provenance')}
+          </span>
+          <p className="ed-guide-text ed-preline">
+            {t(
+              'challenges.provenanceBody',
+              'These {count} entries are specific research challenges (not {count} standalone papers) systematically distilled from Section 4 of the companion paper and its cited literature. For each of the {problems} Open Problems, three preliminary seed challenges were formulated across distinct time horizons—{near} near-term (6–18 months), {medium} medium-term methodological (1–3 years), and {long} long-term foundational challenges. Every challenge links back to its parent Open Problem (with cross-links where relevant) and cites 2–3 supporting references from the corresponding manuscript subsection. Unlike the Open Problems from the paper, these challenges are starting points meant to be claimed, refined, split, merged, or expanded by the community; click Claim / Update to propose changes, all of which are reviewed by human editors before publication.',
+              {
+                count: bundle.specific_challenges.length,
+                problems: bundle.open_problems.length,
+                near: horizonCounts.near,
+                medium: horizonCounts.medium,
+                long: horizonCounts.long,
+              }
+            )}
+          </p>
+        </div>
+      </CollapsibleGuideStrip>
 
       <div className="ed-toolbar" style={{ marginBottom: 0 }}>
         <div className="ed-toolbar-top">
