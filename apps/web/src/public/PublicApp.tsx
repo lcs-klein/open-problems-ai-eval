@@ -11,7 +11,6 @@ import {
   ArrowUpRightIcon,
   ChevronDownIcon,
   EditIcon,
-  EditorialMark,
   LocaleProvider,
   LockIcon,
   LogInIcon,
@@ -24,6 +23,7 @@ import {
   Toast,
   useLocale,
 } from '@opae/ui';
+import brandLogoDark from '../assets/logo-dark.png';
 import { OpenProblemsTab, type ProblemFilterMode } from '../../../public/src/OpenProblemsTab';
 import { ChallengesTab } from '../../../public/src/ChallengesTab';
 import { MethodsAuditTab, SourcesTab } from '../../../public/src/SourcesMethodsVersionsTabs';
@@ -677,16 +677,16 @@ const PublicAppShell: React.FC<{
         <div className="ed-topbar-inner is-minimal">
           <a
             href={researchAgendaUrl}
-            className="ed-brand"
+            className="ed-brand is-image-logo"
             title={t('brand.researchAgendaTitle', 'AI Evaluation Programme — Research Agenda')}
           >
-            <EditorialMark size={40} />
-            <span className="ed-brand-divider" aria-hidden="true" />
-            <span className="ed-brand-wordmark">
-              <span>{t('brand.line1', 'AI')}</span>
-              <span>{t('brand.line2', 'EVALUATION')}</span>
-              <span>{t('brand.line3', 'PROGRAMME')}</span>
-            </span>
+            <img
+              src={brandLogoDark}
+              alt="AI Evaluation Programme"
+              width={763}
+              height={224}
+              className="ed-brand-logo"
+            />
           </a>
 
           <div className="ed-topbar-right">

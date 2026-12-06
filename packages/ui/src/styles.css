@@ -371,6 +371,20 @@ p {
   flex-shrink: 0;
 }
 
+.ed-brand.is-image-logo {
+  padding: 2px 0;
+  margin-left: 0;
+}
+
+.ed-brand-logo {
+  display: block;
+  height: 46px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 button.ed-brand:hover,
 a.ed-brand:hover {
   background: transparent;
@@ -2691,6 +2705,12 @@ button.ed-tag.is-ink:hover {
     padding: 2px;
     margin-left: 0;
   }
+  .ed-brand.is-image-logo {
+    padding: 2px 0;
+  }
+  .ed-brand-logo {
+    height: 34px;
+  }
   .ed-brand-divider {
     height: 32px;
   }
@@ -2874,6 +2894,9 @@ button.ed-tag.is-ink:hover {
     font-size: 11.5px;
     letter-spacing: 0.05em;
     gap: 5px;
+  }
+  .ed-brand-logo {
+    height: 30px;
   }
   .ed-topbar-actions {
     gap: 5px;
