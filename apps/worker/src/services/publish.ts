@@ -66,6 +66,12 @@ export async function publishProposalTransaction(
   if (proposal.moderation_status === 'approved') {
     throw new PublishError('This proposal has already been approved and published.', 409);
   }
+  if (proposal.moderation_status === 'approved_manual' || proposal.moderation_status === 'applied') {
+    throw new PublishError(
+      'This proposal was approved for manual CMS editing and cannot be auto-published live.',
+      409
+    );
+  }
 
   const rationale = (input.rationale || '').trim();
   if (rationale.length < 5) {

@@ -27,6 +27,8 @@ export type AuthProvider = 'email' | 'github' | 'both';
 export type ProposalModerationStatus =
   | 'pending'
   | 'approved'
+  | 'approved_manual'
+  | 'applied'
   | 'rejected'
   | 'deferred'
   | 'needs_revision'
@@ -189,6 +191,7 @@ export interface PublishProposalRequest {
 export interface ModerationQueueResponse {
   counts: {
     pending_proposals: number;
+    approved_manual_proposals: number;
     pending_reviews: number;
     total_proposals: number;
     total_reviews: number;

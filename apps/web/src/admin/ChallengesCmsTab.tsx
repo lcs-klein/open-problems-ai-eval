@@ -22,7 +22,7 @@ interface ChallengesCmsTabProps {
   challenges: SpecificChallenge[];
   problems: OpenProblem[];
   references: AdminReferenceRecord[];
-  focusRequest: { id: string | null; nonce: number } | null;
+  focusRequest: { id: string | null; newMode?: boolean; nonce: number } | null;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
   onOpenPublicHash: (hash: string) => void;
@@ -152,7 +152,12 @@ export const ChallengesCmsTab: React.FC<ChallengesCmsTabProps> = ({
   }, [challenges]);
 
   useEffect(() => {
-    if (!focusRequest?.id) return;
+    if (!focusRequest) return;
+    if (focusRequest.newMode) {
+      startNew();
+      return;
+    }
+    if (!focusRequest.id) return;
     const target = challenges.find((c) => c.id === focusRequest.id);
     if (target) {
       if (target.is_active === false && statusFilter === 'active') {

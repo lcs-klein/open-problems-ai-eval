@@ -46,7 +46,13 @@ adminRoutes.get('/queue', async (c) => {
   const db = c.env.DB;
   const [propRes, revRes, decRes] = await db.batch([
     db.prepare(
-      "SELECT * FROM proposals ORDER BY CASE moderation_status WHEN 'pending' THEN 0 ELSE 1 END, COALESCE(reviewed_at, created_at) DESC LIMIT 200"
+      `SELECT * FROM proposals
+       ORDER BY CASE moderation_status
+         WHEN 'pending' THEN 0
+         WHEN 'approved_manual' THEN 1
+         WHEN 'needs_revision' THEN 2
+         ELSE 3
+       END, COALESCE(reviewed_at, created_at) DESC LIMIT 200`
     ),
     db.prepare('SELECT * FROM peer_reviews ORDER BY CASE moderation_status WHEN \'pending\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200'),
     db.prepare('SELECT * FROM collective_decisions ORDER BY decided_at DESC LIMIT 200'),
@@ -59,6 +65,8 @@ adminRoutes.get('/queue', async (c) => {
   const response: ModerationQueueResponse = {
     counts: {
       pending_proposals: proposals.filter((p) => p.moderation_status === 'pending').length,
+      approved_manual_proposals: proposals.filter((p) => p.moderation_status === 'approved_manual')
+        .length,
       pending_reviews: reviews.filter((r) => r.moderation_status === 'pending').length,
       total_proposals: proposals.length,
       total_reviews: reviews.length,
@@ -139,26 +147,40 @@ adminRoutes.post('/proposals/:id/publish', async (c) => {
   }
 });
 
-// Defer, reject, request revision, or mark spam (admin)
+// Approve for manual edit, mark applied, defer, reject, request revision, or mark spam (admin)
 adminRoutes.post('/proposals/:id/decide', async (c) => {
   const user = c.get('user')!;
   const id = c.req.param('id');
   const body = (await c.req.json().catch(() => null)) as {
-    status?: 'rejected' | 'deferred' | 'needs_revision' | 'spam';
+    status?: 'approved_manual' | 'applied' | 'rejected' | 'deferred' | 'needs_revision' | 'spam';
     rationale?: string;
     minority_dissent?: string;
     record_public_decision?: boolean;
+    notify_submitter?: boolean;
   } | null;
 
   const nextStatus = body?.status;
-  if (!nextStatus || !['rejected', 'deferred', 'needs_revision', 'spam'].includes(nextStatus)) {
+  const allowedStatuses = [
+    'approved_manual',
+    'applied',
+    'rejected',
+    'deferred',
+    'needs_revision',
+    'spam',
+  ] as const;
+  if (!nextStatus || !(allowedStatuses as readonly string[]).includes(nextStatus)) {
     return c.json(
-      { error: 'status must be rejected, deferred, needs_revision, or spam.' },
+      {
+        error:
+          'status must be approved_manual, applied, rejected, deferred, needs_revision, or spam.',
+      },
       400
     );
   }
   const rationale = (body?.rationale || '').trim();
-  if (nextStatus !== 'spam' && rationale.length < 5) {
+  const requiresRationale =
+    nextStatus === 'rejected' || nextStatus === 'deferred' || nextStatus === 'needs_revision';
+  if (requiresRationale && rationale.length < 5) {
     return c.json({ error: 'Please provide feedback or rationale (>= 5 chars).' }, 400);
   }
 
@@ -168,6 +190,22 @@ adminRoutes.post('/proposals/:id/decide', async (c) => {
   if (!row) return c.json({ error: `Proposal ${id} not found.` }, 404);
 
   const proposal = mapProposal(row);
+  if (proposal.moderation_status === 'approved' || proposal.moderation_status === 'applied') {
+    return c.json({ error: 'This proposal is already finalized and cannot be modified.' }, 409);
+  }
+  if (nextStatus === 'applied' && proposal.moderation_status !== 'approved_manual') {
+    return c.json(
+      { error: 'Only proposals approved for manual editing can be marked as applied.' },
+      409
+    );
+  }
+  if (proposal.moderation_status === 'approved_manual' && nextStatus !== 'applied') {
+    return c.json(
+      { error: 'Proposals approved for manual editing can only be marked as applied.' },
+      409
+    );
+  }
+
   const now = new Date().toISOString();
   const statements: D1PreparedStatement[] = [];
   let decisionId: string | null = null;
@@ -194,13 +232,23 @@ adminRoutes.post('/proposals/:id/decide', async (c) => {
     );
   }
 
+  const defaultReason =
+    nextStatus === 'approved_manual'
+      ? 'Approved for manual CMS update'
+      : nextStatus === 'applied'
+        ? 'Manual CMS update applied'
+        : nextStatus;
+  const auditReason = rationale || defaultReason;
+  const storedReviewNotes =
+    rationale || (nextStatus === 'applied' ? proposal.review_notes || defaultReason : defaultReason);
+
   statements.push(
     c.env.DB.prepare(
       `UPDATE proposals
        SET moderation_status = ?, reviewed_by = ?, reviewed_by_name = ?,
            reviewed_at = ?, review_notes = ?, decision_id = COALESCE(?, decision_id)
        WHERE id = ?`
-    ).bind(nextStatus, user.id, user.display_name, now, rationale || nextStatus, decisionId, id),
+    ).bind(nextStatus, user.id, user.display_name, now, storedReviewNotes, decisionId, id),
     buildAuditInsert(c.env.DB, {
       actor: user,
       action: `proposal.${nextStatus}`,
@@ -208,51 +256,121 @@ adminRoutes.post('/proposals/:id/decide', async (c) => {
       entityId: id,
       before: { moderation_status: proposal.moderation_status },
       after: { moderation_status: nextStatus, decision_id: decisionId },
-      reason: rationale || nextStatus,
+      reason: auditReason,
     })
   );
 
   // Send in-app inbox message to the proposal submitter
-  if (proposal.submitter_user_id && nextStatus !== 'spam') {
-    const kindMap: Record<'rejected' | 'deferred' | 'needs_revision', NotificationKind> = {
-      rejected: 'proposal_rejected',
-      needs_revision: 'proposal_needs_revision',
-      deferred: 'proposal_deferred',
-    };
-    const titleMap: Record<'rejected' | 'deferred' | 'needs_revision', string> = {
-      rejected: `Proposal ${proposal.id} Rejected`,
-      needs_revision: `Revision Requested for Proposal ${proposal.id}`,
-      deferred: `Proposal ${proposal.id} Deferred`,
-    };
+  const shouldNotify =
+    Boolean(proposal.submitter_user_id) &&
+    nextStatus !== 'spam' &&
+    (nextStatus !== 'applied' || body?.notify_submitter === true);
+
+  if (shouldNotify && proposal.submitter_user_id) {
     const subjectLabel =
       proposal.proposed_title || proposal.target_problem_ids.join(', ') || proposal.id;
-    const bodyText =
-      nextStatus === 'needs_revision'
-        ? `An administrator has requested revisions to your proposal ("${subjectLabel}"):\n\n${rationale}`
-        : nextStatus === 'rejected'
-          ? `Your proposal ("${subjectLabel}") was not accepted.\n\nReason: ${rationale}`
-          : `Your proposal ("${subjectLabel}") has been deferred for further review.\n\nNotes: ${rationale}`;
+
+    let kind: NotificationKind;
+    let title: string;
+    let bodyText: string;
+    let metadata: Record<string, unknown>;
+
+    if (nextStatus === 'approved_manual') {
+      kind = 'proposal_approved';
+      title = `Proposal ${proposal.id} Approved`;
+      const parts = [
+        `Your proposal (${proposal.id}: "${subjectLabel}") has been approved by an administrator.`,
+        'An administrator will manually update the corresponding live site entries based on your proposal.',
+      ];
+      if (rationale) {
+        parts.push(`Moderator notes: ${rationale}`);
+      }
+      bodyText = parts.join('\n\n');
+      metadata = {
+        status: nextStatus,
+        manual_approval: true,
+        proposal_type: proposal.proposal_type,
+        proposed_title: proposal.proposed_title,
+        target_problem_ids: proposal.target_problem_ids,
+        can_resubmit: false,
+      };
+    } else if (nextStatus === 'applied') {
+      kind = 'proposal_approved';
+      title = `Proposal ${proposal.id} Applied to Live Site`;
+      const parts = [
+        `The live site entries have been updated by an administrator based on your approved proposal (${proposal.id}: "${subjectLabel}").`,
+      ];
+      if (rationale) {
+        parts.push(`Update notes: ${rationale}`);
+      }
+      bodyText = parts.join('\n\n');
+      metadata = {
+        status: nextStatus,
+        manual_approval: true,
+        proposal_type: proposal.proposal_type,
+        proposed_title: proposal.proposed_title,
+        target_problem_ids: proposal.target_problem_ids,
+        can_resubmit: false,
+      };
+    } else {
+      const kindMap: Record<'rejected' | 'deferred' | 'needs_revision', NotificationKind> = {
+        rejected: 'proposal_rejected',
+        needs_revision: 'proposal_needs_revision',
+        deferred: 'proposal_deferred',
+      };
+      const titleMap: Record<'rejected' | 'deferred' | 'needs_revision', string> = {
+        rejected: `Proposal ${proposal.id} Rejected`,
+        needs_revision: `Revision Requested for Proposal ${proposal.id}`,
+        deferred: `Proposal ${proposal.id} Deferred`,
+      };
+      kind = kindMap[nextStatus];
+      title = titleMap[nextStatus];
+      bodyText =
+        nextStatus === 'needs_revision'
+          ? `An administrator has requested revisions to your proposal ("${subjectLabel}"):\n\n${rationale}`
+          : nextStatus === 'rejected'
+            ? `Your proposal ("${subjectLabel}") was not accepted.\n\nReason: ${rationale}`
+            : `Your proposal ("${subjectLabel}") has been deferred for further review.\n\nNotes: ${rationale}`;
+      metadata = {
+        status: nextStatus,
+        proposal_type: proposal.proposal_type,
+        proposed_title: proposal.proposed_title,
+        target_problem_ids: proposal.target_problem_ids,
+        can_resubmit: nextStatus === 'needs_revision' || nextStatus === 'rejected',
+      };
+    }
 
     statements.push(
       buildNotificationInsert(c.env.DB, {
         userId: proposal.submitter_user_id,
-        kind: kindMap[nextStatus],
-        title: titleMap[nextStatus],
+        kind,
+        title,
         body: bodyText,
         proposalId: proposal.id,
         actorName: user.display_name,
-        metadata: {
-          status: nextStatus,
-          proposal_type: proposal.proposal_type,
-          proposed_title: proposal.proposed_title,
-          target_problem_ids: proposal.target_problem_ids,
-          can_resubmit: nextStatus === 'needs_revision' || nextStatus === 'rejected',
-        },
+        metadata,
       })
     );
   }
 
-  await c.env.DB.batch(statements);
+  try {
+    await c.env.DB.batch(statements);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      (nextStatus === 'approved_manual' || nextStatus === 'applied') &&
+      msg.includes('CHECK constraint failed')
+    ) {
+      return c.json(
+        {
+          error:
+            'Database schema is missing migration 0005_proposal_manual_approval.sql. Run "npm run db:migrate:local" (or "db:migrate:remote") and retry.',
+        },
+        503
+      );
+    }
+    throw err;
+  }
   return c.json({ ok: true, id, moderation_status: nextStatus, decision_id: decisionId });
 });
 

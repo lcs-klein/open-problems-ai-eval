@@ -12,6 +12,7 @@ import {
   type TerminologyRule,
 } from '@opae/core';
 import {
+  ArrowUpRightIcon,
   CheckIcon,
   ChevronRightIcon,
   RUBRIC_SHORT,
@@ -24,12 +25,24 @@ import {
 } from '@opae/ui';
 import { ApiError, adminApi } from '../api/client';
 
-type ProcessedStatusFilter = 'all' | 'approved' | 'rejected' | 'deferred' | 'needs_revision' | 'spam';
+type ProcessedStatusFilter =
+  | 'all'
+  | 'approved'
+  | 'approved_manual'
+  | 'applied'
+  | 'rejected'
+  | 'deferred'
+  | 'needs_revision'
+  | 'spam';
 
 function getProposalStatusMeta(status: ProposalModerationStatus): { label: string; tagClass: string } {
   switch (status) {
     case 'approved':
       return { label: 'Published', tagClass: 'is-add' };
+    case 'approved_manual':
+      return { label: 'Approved', tagClass: 'is-add' };
+    case 'applied':
+      return { label: 'Applied', tagClass: 'is-add' };
     case 'rejected':
       return { label: 'Rejected', tagClass: 'is-del' };
     case 'deferred':
@@ -48,6 +61,10 @@ function getAuditActionMeta(action: string): { label: string; tone: string } {
   switch (action) {
     case 'proposal.approve_publish':
       return { label: 'Published Live', tone: 'is-add' };
+    case 'proposal.approved_manual':
+      return { label: 'Approved (Manual Edit)', tone: 'is-add' };
+    case 'proposal.applied':
+      return { label: 'Applied to CMS', tone: 'is-add' };
     case 'proposal.rejected':
       return { label: 'Rejected', tone: 'is-del' };
     case 'proposal.deferred':
@@ -91,8 +108,20 @@ export const ModerationQueueTab: React.FC<{
   openProblems: OpenProblem[];
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
-}> = ({ user, queue, categories, terminologyRules, openProblems, onRefresh, onNotify }) => {
-  const [queueFilter, setQueueFilter] = useState<'pending' | 'needs_revision'>('pending');
+  onJumpToCms?: (proposal: StoredProposal, targetId?: string) => void;
+}> = ({
+  user,
+  queue,
+  categories,
+  terminologyRules,
+  openProblems,
+  onRefresh,
+  onNotify,
+  onJumpToCms,
+}) => {
+  const [queueFilter, setQueueFilter] = useState<'pending' | 'approved_manual' | 'needs_revision'>(
+    'pending'
+  );
   const [reviewScope, setReviewScope] = useState<'pending' | 'all'>('pending');
   const [processedStatusFilter, setProcessedStatusFilter] = useState<ProcessedStatusFilter>('all');
   const [processedSearch, setProcessedSearch] = useState('');
@@ -121,13 +150,14 @@ export const ModerationQueueTab: React.FC<{
   const [pubError, setPubError] = useState<string | null>(null);
   const [pubNeedsCjkConfirm, setPubNeedsCjkConfirm] = useState(false);
 
-  // Reject / request revision / defer inline state
+  // Approve (manual edit) / mark applied / reject / request revision / defer inline state
   const [decidingProposal, setDecidingProposal] = useState<{
     proposal: StoredProposal;
-    status: 'needs_revision' | 'deferred' | 'rejected' | 'spam';
+    status: 'approved_manual' | 'applied' | 'needs_revision' | 'deferred' | 'rejected' | 'spam';
   } | null>(null);
   const [decideReason, setDecideReason] = useState('');
   const [decidePublic, setDecidePublic] = useState(false);
+  const [decideNotifySubmitter, setDecideNotifySubmitter] = useState(false);
 
   useBodyScrollLock(Boolean(activePublish || decidingProposal || activeDetail));
 
@@ -205,12 +235,13 @@ export const ModerationQueueTab: React.FC<{
 
   const openDecideModal = (
     p: StoredProposal,
-    status: 'needs_revision' | 'deferred' | 'rejected' | 'spam'
+    status: 'approved_manual' | 'applied' | 'needs_revision' | 'deferred' | 'rejected' | 'spam'
   ) => {
     closeDetailDrawer();
     setDecidingProposal({ proposal: p, status });
     setDecideReason('');
     setDecidePublic(false);
+    setDecideNotifySubmitter(false);
   };
 
   const liveTermAlerts = useMemo(
@@ -258,19 +289,33 @@ export const ModerationQueueTab: React.FC<{
   const handleConfirmDecide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!decidingProposal) return;
-    setBusyId(decidingProposal.proposal.id);
+    const { proposal, status } = decidingProposal;
+    const notifySubmitter = status === 'applied' ? decideNotifySubmitter : undefined;
+    setBusyId(proposal.id);
     try {
-      await adminApi.decideProposal(decidingProposal.proposal.id, {
-        status: decidingProposal.status,
-        rationale: decideReason || decidingProposal.status,
-        record_public_decision: decidePublic,
+      await adminApi.decideProposal(proposal.id, {
+        status,
+        rationale: decideReason.trim() || undefined,
+        record_public_decision:
+          status === 'rejected' || status === 'deferred' ? decidePublic : undefined,
+        notify_submitter: notifySubmitter,
       });
-      const label = decidingProposal.status;
       setDecidingProposal(null);
       setDecideReason('');
       setDecidePublic(false);
+      setDecideNotifySubmitter(false);
       await onRefresh();
-      onNotify(`Proposal marked ${label}.`);
+      if (status === 'approved_manual') {
+        onNotify(
+          `Proposal ${proposal.id} approved and submitter notified. Ready for manual CMS update.`
+        );
+      } else if (status === 'applied') {
+        onNotify(
+          `Proposal ${proposal.id} marked as applied${notifySubmitter ? ' and submitter notified' : ''}.`
+        );
+      } else {
+        onNotify(`Proposal marked ${status}.`);
+      }
     } catch (err) {
       onNotify(err instanceof ApiError ? err.message : 'Action failed.');
     } finally {
@@ -337,6 +382,11 @@ export const ModerationQueueTab: React.FC<{
     [queue.reviews, reviewScope]
   );
 
+  const approvedManualCount = useMemo(
+    () => queue.proposals.filter((p) => p.moderation_status === 'approved_manual').length,
+    [queue.proposals]
+  );
+
   const needsRevisionCount = useMemo(
     () => queue.proposals.filter((p) => p.moderation_status === 'needs_revision').length,
     [queue.proposals]
@@ -356,6 +406,8 @@ export const ModerationQueueTab: React.FC<{
     const counts = {
       all: processedProposals.length,
       approved: 0,
+      approved_manual: 0,
+      applied: 0,
       rejected: 0,
       deferred: 0,
       needs_revision: 0,
@@ -363,6 +415,8 @@ export const ModerationQueueTab: React.FC<{
     };
     for (const p of processedProposals) {
       if (p.moderation_status === 'approved') counts.approved++;
+      else if (p.moderation_status === 'approved_manual') counts.approved_manual++;
+      else if (p.moderation_status === 'applied') counts.applied++;
       else if (p.moderation_status === 'rejected') counts.rejected++;
       else if (p.moderation_status === 'deferred') counts.deferred++;
       else if (p.moderation_status === 'needs_revision') counts.needs_revision++;
@@ -406,6 +460,14 @@ export const ModerationQueueTab: React.FC<{
           <button
             type="button"
             className="ed-chip"
+            aria-pressed={queueFilter === 'approved_manual'}
+            onClick={() => setQueueFilter('approved_manual')}
+          >
+            Approved · Pending Edit ({approvedManualCount})
+          </button>
+          <button
+            type="button"
+            className="ed-chip"
             aria-pressed={queueFilter === 'needs_revision'}
             onClick={() => setQueueFilter('needs_revision')}
           >
@@ -426,7 +488,13 @@ export const ModerationQueueTab: React.FC<{
 
           {activeQueueProposals.length === 0 ? (
             <div className="ed-empty">
-              No proposals in the &ldquo;{queueFilter === 'pending' ? 'pending' : 'needs revision'}&rdquo; queue.
+              No proposals in the &ldquo;
+              {queueFilter === 'pending'
+                ? 'pending'
+                : queueFilter === 'approved_manual'
+                  ? 'approved · pending edit'
+                  : 'needs revision'}
+              &rdquo; queue.
             </div>
           ) : (
             <div className="ed-card-list">
@@ -451,51 +519,101 @@ export const ModerationQueueTab: React.FC<{
                       </div>
 
                       <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="ed-btn is-primary is-sm"
-                          disabled={busyId === p.id}
-                          onClick={() => openPublishModal(p)}
-                        >
-                          <CheckIcon size={13} />
-                          <span>Review &amp; Publish Live</span>
-                        </button>
-                        {p.moderation_status === 'pending' && (
+                        {p.moderation_status === 'approved_manual' ? (
+                          <>
+                            {onJumpToCms && (
+                              <button
+                                type="button"
+                                className="ed-btn is-sm"
+                                onClick={() => onJumpToCms(p)}
+                              >
+                                <ArrowUpRightIcon size={13} />
+                                <span>
+                                  {p.proposal_type === 'add'
+                                    ? 'New Problem in CMS'
+                                    : p.proposal_type === 'challenge'
+                                      ? 'New Challenge in CMS'
+                                      : p.target_problem_ids[0]
+                                        ? `Open ${p.target_problem_ids[0]} in CMS`
+                                        : 'Open in CMS'}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="ed-btn is-primary is-sm"
+                              disabled={busyId === p.id}
+                              onClick={() => openDecideModal(p, 'applied')}
+                            >
+                              <CheckIcon size={13} />
+                              <span>Mark as Applied</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="ed-btn is-sm"
+                              onClick={() => openDetailDrawer(p)}
+                            >
+                              View History
+                            </button>
+                          </>
+                        ) : (
                           <>
                             <button
                               type="button"
-                              className="ed-btn is-sm"
+                              className="ed-btn is-primary is-sm"
                               disabled={busyId === p.id}
-                              onClick={() => openDecideModal(p, 'needs_revision')}
+                              onClick={() => openPublishModal(p)}
                             >
-                              Request Revision
+                              <CheckIcon size={13} />
+                              <span>Review &amp; Publish Live</span>
                             </button>
                             <button
                               type="button"
                               className="ed-btn is-sm"
                               disabled={busyId === p.id}
-                              onClick={() => openDecideModal(p, 'deferred')}
+                              onClick={() => openDecideModal(p, 'approved_manual')}
                             >
-                              Defer
+                              <CheckIcon size={13} />
+                              <span>Approve</span>
                             </button>
-                            <button
-                              type="button"
-                              className="ed-btn is-del-outline is-sm"
-                              disabled={busyId === p.id}
-                              onClick={() => openDecideModal(p, 'rejected')}
-                            >
-                              Reject
-                            </button>
+                            {p.moderation_status === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ed-btn is-sm"
+                                  disabled={busyId === p.id}
+                                  onClick={() => openDecideModal(p, 'needs_revision')}
+                                >
+                                  Request Revision
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ed-btn is-sm"
+                                  disabled={busyId === p.id}
+                                  onClick={() => openDecideModal(p, 'deferred')}
+                                >
+                                  Defer
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ed-btn is-del-outline is-sm"
+                                  disabled={busyId === p.id}
+                                  onClick={() => openDecideModal(p, 'rejected')}
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {p.moderation_status === 'needs_revision' && (
+                              <button
+                                type="button"
+                                className="ed-btn is-sm"
+                                onClick={() => openDetailDrawer(p)}
+                              >
+                                View History
+                              </button>
+                            )}
                           </>
-                        )}
-                        {p.moderation_status === 'needs_revision' && (
-                          <button
-                            type="button"
-                            className="ed-btn is-sm"
-                            onClick={() => openDetailDrawer(p)}
-                          >
-                            View History
-                          </button>
                         )}
                         {user.role === 'admin' && (
                           <button
@@ -519,6 +637,11 @@ export const ModerationQueueTab: React.FC<{
                     {p.review_notes && p.moderation_status === 'needs_revision' && (
                       <p className="ed-small ed-muted">
                         <strong>Revision notes:</strong> {p.review_notes}
+                      </p>
+                    )}
+                    {p.review_notes && p.moderation_status === 'approved_manual' && (
+                      <p className="ed-small ed-muted">
+                        <strong>Approval notes:</strong> {p.review_notes}
                       </p>
                     )}
                     <div className="ed-inline ed-small ed-faint" style={{ flexWrap: 'wrap', gap: '12px' }}>
@@ -694,7 +817,23 @@ export const ModerationQueueTab: React.FC<{
             aria-pressed={processedStatusFilter === 'approved'}
             onClick={() => setProcessedStatusFilter('approved')}
           >
-            Approved ({processedCounts.approved})
+            Published ({processedCounts.approved})
+          </button>
+          <button
+            type="button"
+            className="ed-chip"
+            aria-pressed={processedStatusFilter === 'approved_manual'}
+            onClick={() => setProcessedStatusFilter('approved_manual')}
+          >
+            Approved ({processedCounts.approved_manual})
+          </button>
+          <button
+            type="button"
+            className="ed-chip"
+            aria-pressed={processedStatusFilter === 'applied'}
+            onClick={() => setProcessedStatusFilter('applied')}
+          >
+            Applied ({processedCounts.applied})
           </button>
           <button
             type="button"
@@ -1182,6 +1321,41 @@ export const ModerationQueueTab: React.FC<{
               <div className="ed-drawer-foot">
                 {detailProposal.moderation_status === 'approved' ? (
                   <span className="ed-small ed-faint">Read-only archive · Published live</span>
+                ) : detailProposal.moderation_status === 'applied' ? (
+                  <span className="ed-small ed-faint">Read-only archive · Manually applied</span>
+                ) : detailProposal.moderation_status === 'approved_manual' ? (
+                  <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
+                    {onJumpToCms && (
+                      <button
+                        type="button"
+                        className="ed-btn is-sm"
+                        onClick={() => {
+                          closeDetailDrawer();
+                          onJumpToCms(detailProposal);
+                        }}
+                      >
+                        <ArrowUpRightIcon size={13} />
+                        <span>
+                          {detailProposal.proposal_type === 'add'
+                            ? 'New Problem in CMS'
+                            : detailProposal.proposal_type === 'challenge'
+                              ? 'New Challenge in CMS'
+                              : detailProposal.target_problem_ids[0]
+                                ? `Open ${detailProposal.target_problem_ids[0]} in CMS`
+                                : 'Open in CMS'}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ed-btn is-primary is-sm"
+                      disabled={busyId === detailProposal.id}
+                      onClick={() => openDecideModal(detailProposal, 'applied')}
+                    >
+                      <CheckIcon size={13} />
+                      <span>Mark as Applied</span>
+                    </button>
+                  </div>
                 ) : (
                   <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
                     <button
@@ -1192,6 +1366,15 @@ export const ModerationQueueTab: React.FC<{
                     >
                       <CheckIcon size={13} />
                       <span>Review &amp; Publish Live</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-btn is-sm"
+                      disabled={busyId === detailProposal.id}
+                      onClick={() => openDecideModal(detailProposal, 'approved_manual')}
+                    >
+                      <CheckIcon size={13} />
+                      <span>Approve</span>
                     </button>
                     {detailProposal.moderation_status !== 'needs_revision' && (
                       <button
@@ -1481,7 +1664,7 @@ export const ModerationQueueTab: React.FC<{
           document.body
         )}
 
-      {/* Defer / Reject Modal (portaled to document.body) */}
+      {/* Approve (Manual Edit) / Mark Applied / Defer / Reject Modal (portaled to document.body) */}
       {decidingProposal &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1494,9 +1677,13 @@ export const ModerationQueueTab: React.FC<{
             <aside className="ed-drawer" role="dialog" aria-modal="true" style={{ maxWidth: '480px' }}>
               <div className="ed-drawer-head">
                 <h2 className="ed-panel-title">
-                  {decidingProposal.status === 'needs_revision'
-                    ? `Request Revision on ${decidingProposal.proposal.id}`
-                    : `Mark ${decidingProposal.proposal.id} as ${decidingProposal.status}`}
+                  {decidingProposal.status === 'approved_manual'
+                    ? `Approve ${decidingProposal.proposal.id} (Manual Edit)`
+                    : decidingProposal.status === 'applied'
+                      ? `Mark ${decidingProposal.proposal.id} as Applied`
+                      : decidingProposal.status === 'needs_revision'
+                        ? `Request Revision on ${decidingProposal.proposal.id}`
+                        : `Mark ${decidingProposal.proposal.id} as ${decidingProposal.status}`}
                 </h2>
                 <button
                   type="button"
@@ -1509,26 +1696,53 @@ export const ModerationQueueTab: React.FC<{
               <form className="ed-drawer-body" onSubmit={handleConfirmDecide}>
                 <div className="ed-notice">
                   <span>
-                    This feedback will be delivered directly to the submitter&apos;s in-app inbox
-                    (mail icon).
+                    {decidingProposal.status === 'approved_manual'
+                      ? 'Approving sends an approval notice to the submitter\u2019s in-app inbox without modifying any live public entries. The proposal moves to Approved \u00b7 Pending Edit until you manually update the CMS entry and mark it Applied.'
+                      : decidingProposal.status === 'applied'
+                        ? 'Marks this proposal as manually applied and closes it in the archive. No additional inbox notification is sent unless you check the option below.'
+                        : 'This feedback will be delivered directly to the submitter\u2019s in-app inbox (mail icon).'}
                   </span>
                 </div>
                 <label className="ed-field">
-                  {decidingProposal.status === 'needs_revision'
-                    ? 'Revision Feedback / Requested Changes (≥ 5 chars)'
-                    : 'Decision Rationale / Reason (≥ 5 chars)'}
+                  {decidingProposal.status === 'approved_manual'
+                    ? 'Approval Message / Notes (optional)'
+                    : decidingProposal.status === 'applied'
+                      ? 'Internal Completion Notes (optional)'
+                      : decidingProposal.status === 'needs_revision'
+                        ? 'Revision Feedback / Requested Changes (≥ 5 chars)'
+                        : 'Decision Rationale / Reason (≥ 5 chars)'}
                   <textarea
                     className="ed-textarea"
                     value={decideReason}
                     onChange={(e) => setDecideReason(e.target.value)}
                     placeholder={
-                      decidingProposal.status === 'needs_revision'
-                        ? 'Describe concrete revisions needed before this proposal can be approved...'
-                        : 'Explain the reason for this decision...'
+                      decidingProposal.status === 'approved_manual'
+                        ? 'Optional message to include in the submitter\u2019s approval notification (leave blank to send standard approval notice)...'
+                        : decidingProposal.status === 'applied'
+                          ? 'Optional notes on the manual CMS changes made...'
+                          : decidingProposal.status === 'needs_revision'
+                            ? 'Describe concrete revisions needed before this proposal can be approved...'
+                            : 'Explain the reason for this decision...'
                     }
-                    required
+                    required={
+                      decidingProposal.status === 'needs_revision' ||
+                      decidingProposal.status === 'deferred' ||
+                      decidingProposal.status === 'rejected'
+                    }
                   />
                 </label>
+                {decidingProposal.status === 'applied' && (
+                  <label className="ed-check-row">
+                    <input
+                      type="checkbox"
+                      checked={decideNotifySubmitter}
+                      onChange={(e) => setDecideNotifySubmitter(e.target.checked)}
+                    />
+                    <span>
+                      Also notify the submitter in their inbox that the live content has been updated
+                    </span>
+                  </label>
+                )}
                 {(decidingProposal.status === 'rejected' ||
                   decidingProposal.status === 'deferred') && (
                   <label className="ed-check-row">
@@ -1544,11 +1758,21 @@ export const ModerationQueueTab: React.FC<{
                   <button
                     type="submit"
                     className="ed-btn is-primary"
-                    disabled={busyId === decidingProposal.proposal.id || decideReason.trim().length < 5}
+                    disabled={
+                      busyId === decidingProposal.proposal.id ||
+                      ((decidingProposal.status === 'needs_revision' ||
+                        decidingProposal.status === 'deferred' ||
+                        decidingProposal.status === 'rejected') &&
+                        decideReason.trim().length < 5)
+                    }
                   >
-                    {decidingProposal.status === 'needs_revision'
-                      ? 'Send Revision Feedback'
-                      : `Confirm ${decidingProposal.status}`}
+                    {decidingProposal.status === 'approved_manual'
+                      ? 'Confirm Approve & Notify'
+                      : decidingProposal.status === 'applied'
+                        ? 'Confirm Mark as Applied'
+                        : decidingProposal.status === 'needs_revision'
+                          ? 'Send Revision Feedback'
+                          : `Confirm ${decidingProposal.status}`}
                   </button>
                 </div>
               </form>

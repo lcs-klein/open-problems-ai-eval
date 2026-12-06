@@ -9,6 +9,7 @@ import type {
   OpenProblem,
   ReleaseRecord,
   SpecificChallenge,
+  StoredProposal,
 } from '@opae/core';
 import {
   EditorialMark,
@@ -122,6 +123,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
   );
   const [challengeFocusRequest, setChallengeFocusRequest] = useState<{
     id: string | null;
+    newMode?: boolean;
     nonce: number;
   } | null>(
     initialRoute.section === 'cms' && initialRoute.cmsTab === 'challenges' && initialRoute.itemId
@@ -347,6 +349,8 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
 
   const pendingTotal =
     (queue?.counts.pending_proposals ?? 0) + (queue?.counts.pending_reviews ?? 0);
+  const approvedManualCount = queue?.counts.approved_manual_proposals ?? 0;
+  const moderationBadgeCount = pendingTotal + approvedManualCount;
   const activeProblemCount = adminProblems.filter((p) => (p.status ?? 'active') === 'active').length;
   const activeChallengeCount = adminChallenges.filter((c) => c.is_active !== false).length;
 
@@ -394,7 +398,10 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
             {(
               [
                 ['cms', 'Content CMS'],
-                ['moderation', pendingTotal > 0 ? `Moderation (${pendingTotal})` : 'Moderation'],
+                [
+                  'moderation',
+                  moderationBadgeCount > 0 ? `Moderation (${moderationBadgeCount})` : 'Moderation',
+                ],
                 ['research', 'Research & Corpus'],
                 ['system', 'Releases & System'],
               ] as Array<[AdminSection, string]>
@@ -471,6 +478,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                 <span className="ed-mono ed-faint ed-small">
                   {activeProblemCount} problems · {activeChallengeCount} challenges ·{' '}
                   {adminReferences.length} sources · {pendingTotal} pending
+                  {approvedManualCount > 0 ? ` · ${approvedManualCount} to edit` : ''}
                 </span>
               </header>
 
@@ -625,6 +633,35 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                     openProblems={crosswalk.open_problems}
                     onRefresh={refreshWorkspace}
                     onNotify={setToast}
+                    onJumpToCms={(proposal: StoredProposal, targetId?: string) => {
+                      if (proposal.proposal_type === 'challenge') {
+                        setChallengeFocusRequest({ id: null, newMode: true, nonce: Date.now() });
+                        setSection('cms');
+                        setCmsTab('challenges');
+                        syncAdminHash('cms', 'challenges');
+                        return;
+                      }
+                      if (proposal.proposal_type === 'challenge_update') {
+                        const cid = targetId || proposal.target_problem_ids[0] || null;
+                        setChallengeFocusRequest({ id: cid, newMode: false, nonce: Date.now() });
+                        setSection('cms');
+                        setCmsTab('challenges');
+                        syncAdminHash('cms', 'challenges', cid || undefined);
+                        return;
+                      }
+                      if (proposal.proposal_type === 'add') {
+                        setProblemFocusRequest({ id: null, newMode: true, nonce: Date.now() });
+                        setSection('cms');
+                        setCmsTab('problems');
+                        syncAdminHash('cms', 'problems');
+                        return;
+                      }
+                      const pid = targetId || proposal.target_problem_ids[0] || null;
+                      setProblemFocusRequest({ id: pid, newMode: false, nonce: Date.now() });
+                      setSection('cms');
+                      setCmsTab('problems');
+                      syncAdminHash('cms', 'problems', pid || undefined);
+                    }}
                   />
                 )}
 

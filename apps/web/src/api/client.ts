@@ -151,10 +151,11 @@ export const adminApi = {
   decideProposal: (
     id: string,
     body: {
-      status: 'rejected' | 'deferred' | 'needs_revision' | 'spam';
-      rationale: string;
+      status: 'approved_manual' | 'applied' | 'rejected' | 'deferred' | 'needs_revision' | 'spam';
+      rationale?: string;
       minority_dissent?: string;
       record_public_decision?: boolean;
+      notify_submitter?: boolean;
     }
   ) =>
     requestJson<{ ok: boolean; id: string; moderation_status: string }>(

@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: typeof DatabaseSyncType };
 import type {
   AuthMeResponse,
+  ModerationQueueResponse,
   NotificationsResponse,
   ProposalHistoryResponse,
   PublicBootstrapResponse,
@@ -142,6 +143,10 @@ describe('OPAE Worker API integration', () => {
       path.resolve(process.cwd(), 'apps/worker/migrations/0004_cms_extensions.sql'),
       'utf8'
     );
+    const migration0005 = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/worker/migrations/0005_proposal_manual_approval.sql'),
+      'utf8'
+    );
     sqlite.exec(migration0001);
 
     const db = createSqliteD1(sqlite);
@@ -165,9 +170,10 @@ describe('OPAE Worker API integration', () => {
         .bind(legacyModPw.hashHex, legacyModPw.saltHex, now),
     ]);
 
-    // Apply migration 0003 & 0004 on top of existing data
+    // Apply migration 0003, 0004 & 0005 on top of existing data
     sqlite.exec(migration0003);
     sqlite.exec(migration0004);
+    sqlite.exec(migration0005);
 
     env = {
       DB: db,
@@ -1149,5 +1155,291 @@ describe('OPAE Worker API integration', () => {
       env
     );
     expect(missingRes.status).toBe(404);
+  });
+
+  it('supports two-stage manual approval (approved_manual -> applied) without modifying live public content', async () => {
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
+    const adminHeaders = {
+      'Content-Type': 'application/json',
+      Origin: 'https://example.workers.dev',
+      Cookie: adminCookie,
+    };
+
+    // Snapshot baseline public state before proposal approval
+    const beforePublicRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(beforePublicRes.status).toBe(200);
+    const beforePublic = (await beforePublicRes.json()) as PublicBootstrapResponse;
+    const baselineProblem = beforePublic.bundle.open_problems.find((p) => p.id === 'C.F1a');
+    expect(baselineProblem).toBeTruthy();
+
+    // User submits a revise proposal targeting C.F1a
+    const submitRes = await app.request(
+      'https://example.workers.dev/api/public/proposals',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://example.workers.dev',
+          Cookie: userCookie,
+        },
+        body: JSON.stringify({
+          proposal_type: 'revise',
+          target_problem_ids: ['C.F1a'],
+          category: 'F',
+          proposed_title: 'Manually Curated Title Suggestion',
+          proposed_description: 'Detailed suggestion to be applied manually by admin.',
+          what_changed: 'Suggested rewording',
+          why_changed: 'Needs editorial integration across multiple fields.',
+          is_original_synthesis: true,
+          coi_statement: 'None',
+          proposer_name: 'Dr. Community',
+          turnstile_token: 'dev-turnstile-bypass',
+        }),
+      },
+      env
+    );
+    expect(submitRes.status).toBe(201);
+    const { id: propId } = (await submitRes.json()) as { id: string };
+
+    // Attempting to mark a pending proposal directly as applied is rejected (409)
+    const prematureAppliedRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'applied' }),
+      },
+      env
+    );
+    expect(prematureAppliedRes.status).toBe(409);
+
+    // Stage 1: Admin approves for manual CMS edit with empty rationale (optional) and even passes record_public_decision: true (must be ignored)
+    const approveRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'approved_manual',
+          rationale: '',
+          record_public_decision: true,
+        }),
+      },
+      env
+    );
+    expect(approveRes.status).toBe(200);
+    const approveJson = (await approveRes.json()) as {
+      ok: boolean;
+      moderation_status: string;
+      decision_id: string | null;
+    };
+    expect(approveJson.moderation_status).toBe('approved_manual');
+    expect(approveJson.decision_id).toBeNull();
+
+    // Queue reflects approved_manual_proposals count
+    const queueRes = await app.request(
+      'https://example.workers.dev/api/admin/queue',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(queueRes.status).toBe(200);
+    const queueData = (await queueRes.json()) as ModerationQueueResponse;
+    expect(queueData.counts.pending_proposals).toBe(0);
+    expect(queueData.counts.approved_manual_proposals).toBe(1);
+
+    // Public site content & Governance tab remain completely untouched
+    const midPublicRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    const midPublic = (await midPublicRes.json()) as PublicBootstrapResponse;
+    const midProblem = midPublic.bundle.open_problems.find((p) => p.id === 'C.F1a');
+    expect(midProblem?.title).toBe(baselineProblem?.title);
+    expect(midProblem?.description).toBe(baselineProblem?.description);
+    expect(midPublic.bundle.participation.proposals.some((p) => p.id === propId)).toBe(false);
+    expect(midPublic.bundle.participation.decisions.length).toBe(
+      beforePublic.bundle.participation.decisions.length
+    );
+
+    // Submitter receives an approval notification without resubmit permission
+    const notif1Res = await app.request(
+      'https://example.workers.dev/api/notifications',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(notif1Res.status).toBe(200);
+    const notif1 = (await notif1Res.json()) as NotificationsResponse;
+    expect(notif1.notifications.length).toBe(1);
+    expect(notif1.notifications[0].kind).toBe('proposal_approved');
+    expect(notif1.notifications[0].title).toContain(`Proposal ${propId} Approved`);
+    expect(notif1.notifications[0].body).toContain('manually update');
+    expect(notif1.notifications[0].metadata.manual_approval).toBe(true);
+    expect(notif1.notifications[0].metadata.can_resubmit).toBe(false);
+
+    // Guards while in approved_manual: cannot auto-publish live or revert to rejected/deferred
+    const blockedPublishRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/publish`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          title: 'Should Fail',
+          rationale: 'Should not allow auto publish after manual approval.',
+        }),
+      },
+      env
+    );
+    expect(blockedPublishRes.status).toBe(409);
+
+    const blockedRejectRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'rejected',
+          rationale: 'Cannot reject after manual approval.',
+        }),
+      },
+      env
+    );
+    expect(blockedRejectRes.status).toBe(409);
+
+    // Stage 2: Admin marks proposal as applied WITHOUT notifying submitter (default)
+    const appliedRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'applied',
+          rationale: 'Updated C.F1a wording manually in Problems CMS.',
+        }),
+      },
+      env
+    );
+    expect(appliedRes.status).toBe(200);
+
+    // Still only 1 notification (no extra message sent when notify_submitter is false/omitted)
+    const notif2Res = await app.request(
+      'https://example.workers.dev/api/notifications',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    const notif2 = (await notif2Res.json()) as NotificationsResponse;
+    expect(notif2.notifications.length).toBe(1);
+
+    // Audit history contains both proposal.approved_manual and proposal.applied, zero public decisions
+    const histRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/history`,
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(histRes.status).toBe(200);
+    const hist = (await histRes.json()) as ProposalHistoryResponse;
+    expect(hist.proposal.moderation_status).toBe('applied');
+    expect(hist.decisions.length).toBe(0);
+    const histActions = hist.audit_logs.map((l) => l.action);
+    expect(histActions).toContain('proposal.approved_manual');
+    expect(histActions).toContain('proposal.applied');
+
+    // Finalized applied proposal cannot be modified again
+    const reAppliedRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'applied' }),
+      },
+      env
+    );
+    expect(reAppliedRes.status).toBe(409);
+
+    // Public Governance still does not include the applied proposal
+    const afterPublicRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    const afterPublic = (await afterPublicRes.json()) as PublicBootstrapResponse;
+    expect(afterPublic.bundle.participation.proposals.some((p) => p.id === propId)).toBe(false);
+
+    // Second proposal: verify optional notify_submitter: true on applied sends the follow-up message
+    const submit2Res = await app.request(
+      'https://example.workers.dev/api/public/proposals',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://example.workers.dev',
+          Cookie: userCookie,
+        },
+        body: JSON.stringify({
+          proposal_type: 'add',
+          target_problem_ids: [],
+          category: 'F',
+          proposed_title: 'Second Manual Approval Proposal',
+          proposed_description: 'Will notify user on both stages.',
+          what_changed: 'Add new entry',
+          why_changed: 'Useful new problem.',
+          is_original_synthesis: true,
+          coi_statement: 'None',
+          proposer_name: 'Dr. Community',
+          turnstile_token: 'dev-turnstile-bypass',
+        }),
+      },
+      env
+    );
+    expect(submit2Res.status).toBe(201);
+    const { id: prop2Id } = (await submit2Res.json()) as { id: string };
+
+    const app2Res = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${prop2Id}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'approved_manual',
+          rationale: 'Great suggestion, we will add it shortly.',
+        }),
+      },
+      env
+    );
+    expect(app2Res.status).toBe(200);
+
+    const applied2Res = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${prop2Id}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'applied',
+          rationale: 'Added as F.9 in Open Problems CMS.',
+          notify_submitter: true,
+        }),
+      },
+      env
+    );
+    expect(applied2Res.status).toBe(200);
+
+    const notif3Res = await app.request(
+      'https://example.workers.dev/api/notifications',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    const notif3 = (await notif3Res.json()) as NotificationsResponse;
+    // 1 from propId + 2 from prop2Id (approve + applied with notify_submitter)
+    expect(notif3.notifications.length).toBe(3);
+    const appliedNotif = notif3.notifications.find(
+      (n) => n.proposal_id === prop2Id && n.title.includes('Applied to Live Site')
+    );
+    expect(appliedNotif).toBeTruthy();
+    expect(appliedNotif?.body).toContain('Added as F.9 in Open Problems CMS.');
   });
 });
