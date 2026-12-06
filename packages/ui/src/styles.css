@@ -362,6 +362,8 @@ p {
   margin-left: -4px;
   border-radius: 2px;
   text-align: left;
+  text-decoration: none;
+  cursor: pointer;
   transition: opacity 120ms ease;
 }
 
@@ -369,8 +371,11 @@ p {
   flex-shrink: 0;
 }
 
-button.ed-brand:hover {
+button.ed-brand:hover,
+a.ed-brand:hover {
   background: transparent;
+  color: var(--ed-ink);
+  text-decoration: none;
   opacity: 0.82;
 }
 

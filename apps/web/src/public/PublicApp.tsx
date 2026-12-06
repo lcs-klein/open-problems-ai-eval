@@ -658,19 +658,10 @@ const PublicAppShell: React.FC<{
       )}
       <header className="ed-topbar">
         <div className="ed-topbar-inner is-minimal">
-          <button
-            type="button"
+          <a
+            href={researchAgendaUrl}
             className="ed-brand"
-            onClick={() => {
-              setFocusedProblemId('');
-              setProblemFilterMode('all');
-              setChallengeProblemFilter('');
-              setFocusedSourceId('');
-              setTab('problems');
-              syncHash('problems');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            title={t('brand.homeTitle', 'Back to Open Problems home')}
+            title={t('brand.researchAgendaTitle', 'AI Evaluation Programme — Research Agenda')}
           >
             <EditorialMark size={40} />
             <span className="ed-brand-divider" aria-hidden="true" />
@@ -679,7 +670,7 @@ const PublicAppShell: React.FC<{
               <span>{t('brand.line2', 'EVALUATION')}</span>
               <span>{t('brand.line3', 'PROGRAMME')}</span>
             </span>
-          </button>
+          </a>
 
           <div className="ed-topbar-right">
             <SlidingUnderlineNav
