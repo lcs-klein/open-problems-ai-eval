@@ -5,6 +5,7 @@ import {
   BookOpenIcon,
   CollapsibleGuideStrip,
   EditIcon,
+  GuideTopicPills,
   RotateCcwIcon,
   SearchIcon,
   XIcon,
@@ -48,10 +49,17 @@ export const ChallengesTab: React.FC<{
     [bundle.specific_challenges]
   );
 
-  const horizonCounts = useMemo(() => {
+  const provenanceStats = useMemo(() => {
     let near = 0;
     let medium = 0;
     let long = 0;
+    let single = 0;
+    let cross = 0;
+    let intraCat = 0;
+    let crossCat = 0;
+    let citations = 0;
+    const uniqueSources = new Set<string>();
+
     for (const c of bundle.specific_challenges) {
       const k = `${c.kind ?? ''} ${c.tractability ?? ''}`.toLowerCase();
       if (k.includes('near-term') || k.includes('near term')) near += 1;
@@ -63,9 +71,37 @@ export const ChallengesTab: React.FC<{
       ) {
         long += 1;
       }
+
+      const pids = c.problem_ids ?? [];
+      if (pids.length <= 1) {
+        single += 1;
+      } else {
+        cross += 1;
+        const cats = new Set(
+          pids.map((pid) => problemById[pid]?.category ?? pid.split('.')[0])
+        );
+        if (cats.size <= 1) intraCat += 1;
+        else crossCat += 1;
+      }
+
+      for (const ev of c.evidence ?? []) {
+        citations += 1;
+        if (ev.source_id) uniqueSources.add(ev.source_id);
+      }
     }
-    return { near, medium, long };
-  }, [bundle.specific_challenges]);
+
+    return {
+      near,
+      medium,
+      long,
+      single,
+      cross,
+      intraCat,
+      crossCat,
+      citations,
+      sources: uniqueSources.size,
+    };
+  }, [bundle.specific_challenges, problemById]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -132,24 +168,118 @@ export const ChallengesTab: React.FC<{
         openLabel={t('guide.detailsOpen', 'Source & selection details')}
         closeLabel={t('guide.detailsClose', 'Hide details')}
       >
-        <div className="ed-stack" style={{ gap: '6px' }}>
-          <span className="ed-section-label">
-            {t('challenges.provenanceTitle', 'Traceability & Provenance')}
-          </span>
-          <p className="ed-guide-text ed-preline">
-            {t(
-              'challenges.provenanceBody',
-              'These {count} entries are specific research challenges (not {count} standalone papers) systematically distilled from Section 4 of the companion paper and its cited literature. For each of the {problems} Open Problems, three preliminary seed challenges were formulated across distinct time horizons—{near} near-term (6–18 months), {medium} medium-term methodological (1–3 years), and {long} long-term foundational challenges. Every challenge links back to its parent Open Problem (with cross-links where relevant) and cites 2–3 supporting references from the corresponding manuscript subsection. Unlike the Open Problems from the paper, these challenges are starting points meant to be claimed, refined, split, merged, or expanded by the community; click Claim / Update to propose changes, all of which are reviewed by human editors before publication.',
-              {
-                count: bundle.specific_challenges.length,
-                problems: bundle.open_problems.length,
-                near: horizonCounts.near,
-                medium: horizonCounts.medium,
-                long: horizonCounts.long,
-              }
-            )}
-          </p>
-        </div>
+        <GuideTopicPills
+          eyebrow={t('challenges.provenanceEyebrow', 'Traceability & Provenance')}
+          closeLabel={t('common.close', 'Close')}
+          prevLabel={t('problems.prevProblem', 'Previous')}
+          nextLabel={t('problems.nextProblem', 'Next')}
+          topics={[
+            {
+              id: 'generation',
+              label: t(
+                'challenges.genTitle',
+                'How the {count} challenges were generated',
+                {
+                  count: bundle.specific_challenges.length,
+                }
+              ),
+              content: (
+                <>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'challenges.genIntro',
+                      'These {count} entries are actionable research challenges (not {count} standalone papers) created to seed the platform’s third tier via AI-assisted structured synthesis under a human-defined protocol, followed by automated consistency checks and human spot-checking to verify extraction quality:',
+                      {
+                        count: bundle.specific_challenges.length,
+                      }
+                    )}
+                  </p>
+                  <ul className="ed-guide-list">
+                    <li className="ed-preline">
+                      {t(
+                        'challenges.genGrounding',
+                        'Strict Section 4 grounding: Each subsection of Section 4 in the companion paper is authored in three parts—Problem Landscape, Existing Attempts, and Outlook. Challenges were distilled directly from those unresolved bottlenecks and proposed directions rather than free-form literature mining.'
+                      )}
+                    </li>
+                    <li className="ed-preline">
+                      {t(
+                        'challenges.genHorizons',
+                        'Three-horizon decomposition: Every one of the {problems} Open Problems was decomposed into three structured seed challenges with a verifiable first milestone—{near} near-term (6–18 months, .C1), {medium} medium-term methodological (1–3 years, .C2), and {long} long-term foundational challenges (.C3).',
+                        {
+                          problems: bundle.open_problems.length,
+                          near: provenanceStats.near,
+                          medium: provenanceStats.medium,
+                          long: provenanceStats.long,
+                        }
+                      )}
+                    </li>
+                  </ul>
+                </>
+              ),
+            },
+            {
+              id: 'mapping',
+              label: t('challenges.mapTitle', 'How they map to problems'),
+              content: (
+                <>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'challenges.mapIntro',
+                      'Every challenge links back to the paper’s taxonomy through a two-layer mapping structure:'
+                    )}
+                  </p>
+                  <ul className="ed-guide-list">
+                    <li className="ed-preline">
+                      {t(
+                        'challenges.mapPrimary',
+                        'Primary 1-to-1 anchor: Each challenge inherits a single primary parent Open Problem from the exact Section 4 subsection it was extracted from (encoded in its ID, e.g., F.1.C1 → F.1), ensuring complete coverage across all {problems} Open Problems.',
+                        {
+                          problems: bundle.open_problems.length,
+                        }
+                      )}
+                    </li>
+                    <li className="ed-preline">
+                      {t(
+                        'challenges.mapCross',
+                        'Secondary cross-problem links: Where a concrete research task or deliverable spans conceptual, methodological, or citation dependencies across multiple problems, secondary links are attached. Currently, {single} challenges map exclusively to their primary Open Problem, while {cross} carry cross-links to 2–4 Open Problems ({intraCat} within the same category and {crossCat} bridging across categories).',
+                        {
+                          single: provenanceStats.single,
+                          cross: provenanceStats.cross,
+                          intraCat: provenanceStats.intraCat,
+                          crossCat: provenanceStats.crossCat,
+                        }
+                      )}
+                    </li>
+                  </ul>
+                </>
+              ),
+            },
+            {
+              id: 'review',
+              label: t('challenges.reviewTitle', 'Validation & community review'),
+              content: (
+                <ul className="ed-guide-list">
+                  <li className="ed-preline">
+                    {t(
+                      'challenges.genValidation',
+                      'Automated validation & provisional status: Pipeline checks enforce locked manuscript terminology and verify that all {citations} evidence citations (2–3 per challenge across {sources} unique references) strictly match the parent subsection’s bibliography. Unlike the co-author-vetted Open Problems, these seeds have not been individually peer-vetted by all co-authors and are intended to evolve through community proposals.',
+                      {
+                        citations: provenanceStats.citations,
+                        sources: provenanceStats.sources,
+                      }
+                    )}
+                  </li>
+                  <li className="ed-preline">
+                    {t(
+                      'challenges.mapGovernance',
+                      'Community curation: Following a Wikipedia-style human moderation model, researchers can use Claim / Update or Submit a proposal to claim ownership, refine wording or milestones, add or adjust problem mappings, or split, merge, and propose new challenges. All edits are reviewed by human editors before publication.'
+                    )}
+                  </li>
+                </ul>
+              ),
+            },
+          ]}
+        />
       </CollapsibleGuideStrip>
 
       <div className="ed-toolbar" style={{ marginBottom: 0 }}>

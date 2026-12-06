@@ -10,6 +10,7 @@ import {
   CollapsibleGuideStrip,
   CopyButton,
   EditIcon,
+  GuideTopicPills,
   LockIcon,
   MessageSquareIcon,
   PlusIcon,
@@ -311,64 +312,79 @@ export const OpenProblemsTab: React.FC<{
         openLabel={t('guide.home.toggleOpen', 'How to use & provenance')}
         closeLabel={t('guide.home.toggleClose', 'Hide guide')}
       >
-        <div className="ed-guide-grid">
-          <div className="ed-guide-card">
-            <span className="ed-section-label">
-              {t('guide.home.usageTitle', 'How to Use This Platform')}
-            </span>
-            <p className="ed-guide-text ed-preline">
-              {t(
-                'guide.home.usageIntro',
-                'The agenda follows a three-tier structure: 7 overarching categories (Foundations, Techniques, Validity, Deployment, Lifecycle, Institutions, Purpose), {problems} Open Problems, and {challenges} Specific Challenges.',
-                {
-                  problems: guideProblemCount,
-                  challenges: guideChallengeCount,
-                }
-              )}
-            </p>
-            <ul className="ed-guide-list">
-              <li className="ed-preline">
-                {t(
-                  'guide.home.usageDiff',
-                  'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are concrete, actionable research directions nested under—and occasionally bridging across—those Open Problems.'
-                )}
-              </li>
-              <li className="ed-preline">
-                {t(
-                  'guide.home.usageEngage',
-                  'How to engage: Click any Open Problem to read its Section 4 analysis, linked literature, and mapped challenges, or use Submit a proposal to suggest wording revisions, add new challenges, or claim an existing challenge. All submissions undergo human editorial review before publication.'
-                )}
-              </li>
-            </ul>
-          </div>
-
-          <div className="ed-guide-card">
-            <span className="ed-section-label">
-              {t('guide.home.provenanceTitle', 'Paper Version & Provenance ({problems} Open Problems)', {
+        <GuideTopicPills
+          eyebrow={t('guide.home.provenanceTitle', 'Platform Guide & Provenance')}
+          closeLabel={t('common.close', 'Close')}
+          prevLabel={t('problems.prevProblem', 'Previous')}
+          nextLabel={t('problems.nextProblem', 'Next')}
+          topics={[
+            {
+              id: 'usage',
+              label: t('guide.home.usageTitle', 'How to use this platform'),
+              content: (
+                <>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'guide.home.usageIntro',
+                      'The agenda follows a three-tier structure: 7 overarching categories (Foundations, Techniques, Validity, Deployment, Lifecycle, Institutions, Purpose), {problems} Open Problems, and {challenges} Specific Challenges.',
+                      {
+                        problems: guideProblemCount,
+                        challenges: guideChallengeCount,
+                      }
+                    )}
+                  </p>
+                  <ul className="ed-guide-list">
+                    <li className="ed-preline">
+                      {t(
+                        'guide.home.usageDiff',
+                        'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are concrete, actionable research directions nested under—and occasionally bridging across—those Open Problems.'
+                      )}
+                    </li>
+                    <li className="ed-preline">
+                      {t(
+                        'guide.home.usageEngage',
+                        'How to engage: Click any Open Problem to read its Section 4 analysis, linked literature, and mapped challenges, or use Submit a proposal to suggest wording revisions, add new challenges, or claim an existing challenge. All submissions undergo human editorial review before publication.'
+                      )}
+                    </li>
+                  </ul>
+                </>
+              ),
+            },
+            {
+              id: 'paper-version',
+              label: t('guide.home.paperVersionTitle', 'Paper version'),
+              content: (
+                <p className="ed-guide-text ed-preline">
+                  {t(
+                    'guide.home.paperVersion',
+                    'The {problems} Open Problems currently displayed correspond to the November 30, 2026 pre-release draft of Open Problems in AI Evaluation ({version}). As the manuscript and community deliberations progress, the platform evolves through versioned updates.',
+                    {
+                      problems: guideProblemCount,
+                      version: currentVersion,
+                    }
+                  )}
+                </p>
+              ),
+            },
+            {
+              id: 'problem-selection',
+              label: t('guide.home.selectionTitle', 'How the {problems} problems were selected', {
                 problems: guideProblemCount,
-              })}
-            </span>
-            <p className="ed-guide-text ed-preline">
-              {t(
-                'guide.home.paperVersion',
-                'Paper version: The {problems} Open Problems currently displayed correspond to the November 30, 2026 pre-release draft of Open Problems in AI Evaluation ({version}). As the manuscript and community deliberations progress, the platform evolves through versioned updates.',
-                {
-                  problems: guideProblemCount,
-                  version: currentVersion,
-                }
-              )}
-            </p>
-            <p className="ed-guide-text ed-preline">
-              {t(
-                'guide.home.selectionProcess',
-                'How the {problems} problems were selected: Rather than relying on automated bibliometric clustering, the general problems were developed through a top-down, expert-led process structured around 7 meta-research categories (adapted from Ioannidis et al., 2015). Academic directors of the International Programme on AI Evaluation drafted an initial list, cross-checked it against 28 forward-looking agendas, funding calls, and position papers (Table 2) to form 35 problems, and iterated with all co-authors against the broader literature to arrive at the {problems} problems in Section 4.',
-                {
-                  problems: guideProblemCount,
-                }
-              )}
-            </p>
-          </div>
-        </div>
+              }),
+              content: (
+                <p className="ed-guide-text ed-preline">
+                  {t(
+                    'guide.home.selectionProcess',
+                    'Rather than relying on automated bibliometric clustering, the general problems were developed through a top-down, expert-led process structured around 7 meta-research categories (adapted from Ioannidis et al., 2015). Academic directors of the International Programme on AI Evaluation drafted an initial list, cross-checked it against 28 forward-looking agendas, funding calls, and position papers (Table 2) to form 35 problems, and iterated with all co-authors against the broader literature to arrive at the {problems} problems in Section 4.',
+                    {
+                      problems: guideProblemCount,
+                    }
+                  )}
+                </p>
+              ),
+            },
+          ]}
+        />
       </CollapsibleGuideStrip>
 
       <div className="ed-forum-grid is-two-col">

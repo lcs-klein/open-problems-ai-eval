@@ -93,8 +93,8 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
       },
       {
         key: 'guide.home.usageTitle',
-        label: 'Home Guide Card 1 Heading',
-        defaultEn: 'How to Use This Platform',
+        label: 'Home Pill 1 Label: Usage',
+        defaultEn: 'How to use this platform',
       },
       {
         key: 'guide.home.usageIntro',
@@ -119,21 +119,31 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
       },
       {
         key: 'guide.home.provenanceTitle',
-        label: 'Home Guide Card 2 Heading (supports {problems})',
-        defaultEn: 'Paper Version & Provenance ({problems} Open Problems)',
+        label: 'Home Guide Modal Eyebrow',
+        defaultEn: 'Platform Guide & Provenance',
+      },
+      {
+        key: 'guide.home.paperVersionTitle',
+        label: 'Home Pill 2 Label: Paper Version',
+        defaultEn: 'Paper version',
       },
       {
         key: 'guide.home.paperVersion',
-        label: 'Home Guide: Paper Version (supports {problems}, {version})',
+        label: 'Home Pill 2 Body: Paper Version (supports {problems}, {version})',
         defaultEn:
-          'Paper version: The {problems} Open Problems currently displayed correspond to the November 30, 2026 pre-release draft of Open Problems in AI Evaluation ({version}). As the manuscript and community deliberations progress, the platform evolves through versioned updates.',
+          'The {problems} Open Problems currently displayed correspond to the November 30, 2026 pre-release draft of Open Problems in AI Evaluation ({version}). As the manuscript and community deliberations progress, the platform evolves through versioned updates.',
         multiline: true,
       },
       {
+        key: 'guide.home.selectionTitle',
+        label: 'Home Pill 3 Label: Selection (supports {problems})',
+        defaultEn: 'How the {problems} problems were selected',
+      },
+      {
         key: 'guide.home.selectionProcess',
-        label: 'Home Guide: Selection Process (supports {problems})',
+        label: 'Home Pill 3 Body: Selection Process (supports {problems})',
         defaultEn:
-          'How the {problems} problems were selected: Rather than relying on automated bibliometric clustering, the general problems were developed through a top-down, expert-led process structured around 7 meta-research categories (adapted from Ioannidis et al., 2015). Academic directors of the International Programme on AI Evaluation drafted an initial list, cross-checked it against 28 forward-looking agendas, funding calls, and position papers (Table 2) to form 35 problems, and iterated with all co-authors against the broader literature to arrive at the {problems} problems in Section 4.',
+          'Rather than relying on automated bibliometric clustering, the general problems were developed through a top-down, expert-led process structured around 7 meta-research categories (adapted from Ioannidis et al., 2015). Academic directors of the International Programme on AI Evaluation drafted an initial list, cross-checked it against 28 forward-looking agendas, funding calls, and position papers (Table 2) to form 35 problems, and iterated with all co-authors against the broader literature to arrive at the {problems} problems in Section 4.',
         multiline: true,
       },
       {
@@ -177,15 +187,79 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
         multiline: true,
       },
       {
-        key: 'challenges.provenanceTitle',
-        label: 'Challenges Provenance Heading',
+        key: 'challenges.provenanceEyebrow',
+        label: 'Challenges Guide Modal Eyebrow',
         defaultEn: 'Traceability & Provenance',
       },
       {
-        key: 'challenges.provenanceBody',
-        label: 'Challenges Provenance Paragraph (supports {count}, {problems}, {near}, {medium}, {long})',
+        key: 'challenges.genTitle',
+        label: 'Challenges Pill 1 Label: Generation (supports {count})',
+        defaultEn: 'How the {count} challenges were generated',
+      },
+      {
+        key: 'challenges.genIntro',
+        label: 'Challenges Generation Intro (supports {count})',
         defaultEn:
-          'These {count} entries are specific research challenges (not {count} standalone papers) systematically distilled from Section 4 of the companion paper and its cited literature. For each of the {problems} Open Problems, three preliminary seed challenges were formulated across distinct time horizons—{near} near-term (6–18 months), {medium} medium-term methodological (1–3 years), and {long} long-term foundational challenges. Every challenge links back to its parent Open Problem (with cross-links where relevant) and cites 2–3 supporting references from the corresponding manuscript subsection. Unlike the Open Problems from the paper, these challenges are starting points meant to be claimed, refined, split, merged, or expanded by the community; click Claim / Update to propose changes, all of which are reviewed by human editors before publication.',
+          'These {count} entries are actionable research challenges (not {count} standalone papers) created to seed the platform’s third tier via AI-assisted structured synthesis under a human-defined protocol, followed by automated consistency checks and human spot-checking to verify extraction quality:',
+        multiline: true,
+      },
+      {
+        key: 'challenges.genGrounding',
+        label: 'Challenges Generation Bullet 1: Section 4 Grounding',
+        defaultEn:
+          'Strict Section 4 grounding: Each subsection of Section 4 in the companion paper is authored in three parts—Problem Landscape, Existing Attempts, and Outlook. Challenges were distilled directly from those unresolved bottlenecks and proposed directions rather than free-form literature mining.',
+        multiline: true,
+      },
+      {
+        key: 'challenges.genHorizons',
+        label: 'Challenges Generation Bullet 2: Horizons (supports {problems}, {near}, {medium}, {long})',
+        defaultEn:
+          'Three-horizon decomposition: Every one of the {problems} Open Problems was decomposed into three structured seed challenges with a verifiable first milestone—{near} near-term (6–18 months, .C1), {medium} medium-term methodological (1–3 years, .C2), and {long} long-term foundational challenges (.C3).',
+        multiline: true,
+      },
+      {
+        key: 'challenges.mapTitle',
+        label: 'Challenges Pill 2 Label: Problem Mapping',
+        defaultEn: 'How they map to problems',
+      },
+      {
+        key: 'challenges.mapIntro',
+        label: 'Challenges Mapping Intro',
+        defaultEn:
+          'Every challenge links back to the paper’s taxonomy through a two-layer mapping structure:',
+        multiline: true,
+      },
+      {
+        key: 'challenges.mapPrimary',
+        label: 'Challenges Mapping Bullet 1: Primary Anchor (supports {problems})',
+        defaultEn:
+          'Primary 1-to-1 anchor: Each challenge inherits a single primary parent Open Problem from the exact Section 4 subsection it was extracted from (encoded in its ID, e.g., F.1.C1 → F.1), ensuring complete coverage across all {problems} Open Problems.',
+        multiline: true,
+      },
+      {
+        key: 'challenges.mapCross',
+        label: 'Challenges Mapping Bullet 2: Cross-Links (supports {single}, {cross}, {intraCat}, {crossCat})',
+        defaultEn:
+          'Secondary cross-problem links: Where a concrete research task or deliverable spans conceptual, methodological, or citation dependencies across multiple problems, secondary links are attached. Currently, {single} challenges map exclusively to their primary Open Problem, while {cross} carry cross-links to 2–4 Open Problems ({intraCat} within the same category and {crossCat} bridging across categories).',
+        multiline: true,
+      },
+      {
+        key: 'challenges.reviewTitle',
+        label: 'Challenges Pill 3 Label: Validation & Review',
+        defaultEn: 'Validation & community review',
+      },
+      {
+        key: 'challenges.genValidation',
+        label: 'Challenges Review Bullet 1: Validation (supports {citations}, {sources})',
+        defaultEn:
+          'Automated validation & provisional status: Pipeline checks enforce locked manuscript terminology and verify that all {citations} evidence citations (2–3 per challenge across {sources} unique references) strictly match the parent subsection’s bibliography. Unlike the co-author-vetted Open Problems, these seeds have not been individually peer-vetted by all co-authors and are intended to evolve through community proposals.',
+        multiline: true,
+      },
+      {
+        key: 'challenges.mapGovernance',
+        label: 'Challenges Review Bullet 2: Community Curation',
+        defaultEn:
+          'Community curation: Following a Wikipedia-style human moderation model, researchers can use Claim / Update or Submit a proposal to claim ownership, refine wording or milestones, add or adjust problem mappings, or split, merge, and propose new challenges. All edits are reviewed by human editors before publication.',
         multiline: true,
       },
       {
