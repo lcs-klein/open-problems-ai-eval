@@ -9,9 +9,11 @@ const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: typeof Databa
 import type {
   AuthMeResponse,
   ModerationQueueResponse,
+  MyProposalsResponse,
   NotificationsResponse,
   ProposalHistoryResponse,
   PublicBootstrapResponse,
+  StoredProposal,
 } from '@opae/core';
 import type { AppBindings } from './env';
 import { createApp } from './index';
@@ -1441,5 +1443,190 @@ describe('OPAE Worker API integration', () => {
     );
     expect(appliedNotif).toBeTruthy();
     expect(appliedNotif?.body).toContain('Added as F.9 in Open Problems CMS.');
+  });
+
+  it('lists own proposals, redacts spam metadata, and allows withdrawing only own pending proposals', async () => {
+    // Unauthenticated access rejected
+    const unauthRes = await app.request('https://example.workers.dev/api/auth/my-proposals', {}, env);
+    expect(unauthRes.status).toBe(401);
+
+    const loginAs = async (email: string, password: string) => {
+      const res = await app.request(
+        'https://example.workers.dev/api/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://example.workers.dev',
+          },
+          body: JSON.stringify({ email, password }),
+        },
+        env
+      );
+      expect(res.status).toBe(200);
+      return extractCookie(res);
+    };
+
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+
+    const submitProposal = async (cookie: string, title: string) => {
+      const res = await app.request(
+        'https://example.workers.dev/api/public/proposals',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://example.workers.dev',
+            Cookie: cookie,
+          },
+          body: JSON.stringify({
+            proposal_type: 'revise',
+            target_problem_ids: ['C.F1a'],
+            category: 'F',
+            proposed_title: title,
+            proposed_description: 'Detailed proposal description for testing inbox tracking.',
+            what_changed: 'Clarify scope',
+            why_changed: 'Improves precision for evaluation researchers.',
+            is_original_synthesis: true,
+            coi_statement: 'None declared',
+            proposer_name: 'Dr. Community',
+            turnstile_token: 'dev-turnstile-bypass',
+          }),
+        },
+        env
+      );
+      expect(res.status).toBe(201);
+      return (await res.json()) as { id: string };
+    };
+
+    const { id: pendingId } = await submitProposal(userCookie, 'User Pending Proposal');
+    const { id: spamId } = await submitProposal(userCookie, 'User Spam Proposal');
+    const { id: approvedId } = await submitProposal(userCookie, 'User Approved Proposal');
+    const { id: adminOwnId } = await submitProposal(adminCookie, 'Admin Own Proposal');
+
+    // Submitting proposals does NOT increment unread notification count
+    const meRes = await app.request(
+      'https://example.workers.dev/api/auth/me',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    const me = (await meRes.json()) as AuthMeResponse;
+    expect(me.unread_notifications).toBe(0);
+
+    // Admin marks one as spam (with internal note) and one as approved_manual
+    const adminHeaders = {
+      'Content-Type': 'application/json',
+      Origin: 'https://example.workers.dev',
+      Cookie: adminCookie,
+    };
+    const spamRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${spamId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'spam', rationale: 'Internal anti-spam note secret' }),
+      },
+      env
+    );
+    expect(spamRes.status).toBe(200);
+
+    const approveRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${approvedId}/decide`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'approved_manual', rationale: 'Looks great!' }),
+      },
+      env
+    );
+    expect(approveRes.status).toBe(200);
+
+    // Regular user lists own proposals: sees 3 own proposals, never admin's proposal
+    const listRes = await app.request(
+      'https://example.workers.dev/api/auth/my-proposals',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(listRes.status).toBe(200);
+    const list = (await listRes.json()) as MyProposalsResponse;
+    expect(list.proposals.map((p) => p.id).sort()).toEqual([approvedId, pendingId, spamId].sort());
+    expect(list.proposals.some((p) => p.id === adminOwnId)).toBe(false);
+
+    // Verify spam proposal is redacted to rejected with no internal notes/reviewer leaked
+    const spamInList = list.proposals.find((p) => p.id === spamId)!;
+    expect(spamInList.moderation_status).toBe('rejected');
+    expect(spamInList.review_notes).toBeNull();
+    expect(spamInList.reviewed_by_name).toBeNull();
+    expect(spamInList.reviewed_by).toBeNull();
+
+    const singleSpamRes = await app.request(
+      `https://example.workers.dev/api/auth/my-proposals/${spamId}`,
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(singleSpamRes.status).toBe(200);
+    const singleSpam = (await singleSpamRes.json()) as { proposal: StoredProposal };
+    expect(singleSpam.proposal.moderation_status).toBe('rejected');
+    expect(singleSpam.proposal.review_notes).toBeNull();
+
+    // User cannot withdraw another user's pending proposal
+    const withdrawOtherRes = await app.request(
+      `https://example.workers.dev/api/auth/my-proposals/${adminOwnId}`,
+      {
+        method: 'DELETE',
+        headers: { Origin: 'https://example.workers.dev', Cookie: userCookie },
+      },
+      env
+    );
+    expect(withdrawOtherRes.status).toBe(404);
+
+    // User cannot withdraw an already-reviewed proposal (409)
+    const withdrawApprovedRes = await app.request(
+      `https://example.workers.dev/api/auth/my-proposals/${approvedId}`,
+      {
+        method: 'DELETE',
+        headers: { Origin: 'https://example.workers.dev', Cookie: userCookie },
+      },
+      env
+    );
+    expect(withdrawApprovedRes.status).toBe(409);
+
+    // User CAN withdraw their own pending proposal
+    const withdrawPendingRes = await app.request(
+      `https://example.workers.dev/api/auth/my-proposals/${pendingId}`,
+      {
+        method: 'DELETE',
+        headers: { Origin: 'https://example.workers.dev', Cookie: userCookie },
+      },
+      env
+    );
+    expect(withdrawPendingRes.status).toBe(200);
+
+    // Withdrawn proposal is gone from both my-proposals and admin moderation queue
+    const afterListRes = await app.request(
+      'https://example.workers.dev/api/auth/my-proposals',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    const afterList = (await afterListRes.json()) as MyProposalsResponse;
+    expect(afterList.proposals.some((p) => p.id === pendingId)).toBe(false);
+
+    const queueRes = await app.request(
+      'https://example.workers.dev/api/admin/queue',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    const queue = (await queueRes.json()) as ModerationQueueResponse;
+    expect(queue.proposals.some((p) => p.id === pendingId)).toBe(false);
+
+    // Audit log recorded the withdrawal
+    const auditRow = await env.DB.prepare(
+      "SELECT action, actor_role FROM audit_logs WHERE entity_type = 'proposal' AND entity_id = ? AND action = 'proposal.withdraw'"
+    )
+      .bind(pendingId)
+      .first<{ action: string; actor_role: string }>();
+    expect(auditRow?.action).toBe('proposal.withdraw');
+    expect(auditRow?.actor_role).toBe('user');
   });
 });

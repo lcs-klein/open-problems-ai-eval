@@ -1,6 +1,13 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import type { AuthMeResponse, AuthProvider, AuthUser, UserRole } from '@opae/core';
+import type {
+  AuthMeResponse,
+  AuthProvider,
+  AuthUser,
+  MyProposalsResponse,
+  StoredProposal,
+  UserRole,
+} from '@opae/core';
 import type { AppEnv } from '../env';
 import {
   requireAuth,
@@ -528,7 +535,40 @@ authRoutes.post('/change-password', requireAuth, async (c) => {
   return c.json({ ok: true });
 });
 
-// Allows logged-in users to retrieve their own proposal (e.g. for revising & resubmitting from an inbox message)
+function sanitizeProposalForSubmitter(proposal: StoredProposal): StoredProposal {
+  if (proposal.moderation_status !== 'spam') return proposal;
+  return {
+    ...proposal,
+    moderation_status: 'rejected',
+    reviewed_by: null,
+    reviewed_by_name: null,
+    review_notes: null,
+    decision_id: null,
+  };
+}
+
+// Allows logged-in users to list their own submitted proposals (newest first)
+authRoutes.get('/my-proposals', requireAuth, async (c) => {
+  const user = c.get('user')!;
+  const res = await c.env.DB.prepare(
+    `SELECT * FROM proposals
+     WHERE submitter_user_id = ?
+     ORDER BY created_at DESC
+     LIMIT 100`
+  )
+    .bind(user.id)
+    .all<ProposalRow>();
+
+  const proposals = ((res.results || []) as unknown as ProposalRow[])
+    .map(mapProposal)
+    .map(sanitizeProposalForSubmitter);
+
+  c.header('Cache-Control', 'no-store');
+  const response: MyProposalsResponse = { proposals };
+  return c.json(response);
+});
+
+// Allows logged-in users to retrieve their own proposal (e.g. for inspecting or revising from inbox)
 authRoutes.get('/my-proposals/:id', requireAuth, async (c) => {
   const user = c.get('user')!;
   const id = c.req.param('id');
@@ -543,5 +583,52 @@ authRoutes.get('/my-proposals/:id', requireAuth, async (c) => {
   }
 
   c.header('Cache-Control', 'no-store');
-  return c.json({ proposal: mapProposal(row) });
+  return c.json({ proposal: sanitizeProposalForSubmitter(mapProposal(row)) });
+});
+
+// Allows logged-in users to withdraw their own pending proposal before moderation
+authRoutes.delete('/my-proposals/:id', requireAuth, async (c) => {
+  const user = c.get('user')!;
+  const id = c.req.param('id');
+  const row = await c.env.DB.prepare(
+    'SELECT * FROM proposals WHERE id = ? AND submitter_user_id = ?'
+  )
+    .bind(id, user.id)
+    .first<ProposalRow>();
+
+  if (!row) {
+    return c.json({ error: 'Proposal not found.' }, 404);
+  }
+
+  if (row.moderation_status !== 'pending') {
+    return c.json(
+      { error: 'This proposal has already been reviewed and can no longer be withdrawn.' },
+      409
+    );
+  }
+
+  const delRes = await c.env.DB.prepare(
+    `DELETE FROM proposals
+     WHERE id = ? AND submitter_user_id = ? AND moderation_status = 'pending'`
+  )
+    .bind(id, user.id)
+    .run();
+
+  if (!delRes.meta || Number(delRes.meta.changes ?? 0) === 0) {
+    return c.json(
+      { error: 'This proposal has already been reviewed and can no longer be withdrawn.' },
+      409
+    );
+  }
+
+  await buildAuditInsert(c.env.DB, {
+    actor: user,
+    action: 'proposal.withdraw',
+    entityType: 'proposal',
+    entityId: id,
+    before: mapProposal(row),
+    reason: 'Withdrawn by submitter',
+  }).run();
+
+  return c.json({ ok: true, id });
 });

@@ -2346,6 +2346,10 @@ button.ed-tag.is-ink:hover {
   pointer-events: none;
 }
 
+.ed-modal-backdrop.is-over-drawer {
+  z-index: 70;
+}
+
 .ed-modal-card {
   position: relative;
   width: min(680px, 100%);
@@ -3165,6 +3169,47 @@ button.ed-tag.is-ink:hover {
 }
 
 /* Inbox Drawer */
+.ed-inbox-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--ed-border);
+  border-radius: 10px;
+  background: var(--ed-surface);
+}
+
+.ed-inbox-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ed-ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.ed-inbox-tab:hover {
+  color: var(--ed-ink);
+}
+
+.ed-inbox-tab[aria-selected='true'] {
+  background: var(--ed-white);
+  color: var(--ed-ink);
+  border-color: var(--ed-border);
+  box-shadow: 0 1px 2px rgba(5, 30, 50, 0.06);
+}
+
 .ed-inbox-item {
   border: 1px solid var(--ed-border);
   border-radius: 10px;
@@ -3175,10 +3220,47 @@ button.ed-tag.is-ink:hover {
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
+.ed-inbox-item.is-clickable {
+  cursor: pointer;
+}
+
+.ed-inbox-item.is-clickable:hover {
+  background: var(--ed-white);
+  border-color: var(--ed-ink-faint);
+}
+
+.ed-inbox-item.is-clickable:focus-visible {
+  outline: 2px solid var(--ed-accent);
+  outline-offset: 2px;
+}
+
+.ed-inbox-snippet {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ed-ink-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .ed-inbox-item.is-unread {
   background: var(--ed-white);
   border-color: var(--ed-accent-border);
   border-left: 3px solid var(--ed-accent);
+}
+
+.ed-proposal-confirm-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ed-del-border, rgba(185, 28, 28, 0.25));
+  background: var(--ed-del-bg, rgba(185, 28, 28, 0.06));
 }
 
 .ed-inbox-dot {

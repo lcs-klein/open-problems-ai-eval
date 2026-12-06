@@ -12,6 +12,7 @@ import type {
   InternalCrosswalkResponse,
   InternalSourcesResponse,
   ModerationQueueResponse,
+  MyProposalsResponse,
   NotificationsResponse,
   OpenProblem,
   PeerReview,
@@ -118,8 +119,14 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ current_password, new_password }),
     }),
+  listMyProposals: () => requestJson<MyProposalsResponse>('/api/auth/my-proposals'),
   getMyProposal: (id: string) =>
     requestJson<{ proposal: StoredProposal }>(`/api/auth/my-proposals/${encodeURIComponent(id)}`),
+  withdrawMyProposal: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(
+      `/api/auth/my-proposals/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
 };
 
 export const notificationsApi = {

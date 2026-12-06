@@ -92,6 +92,10 @@ export interface NotificationsResponse {
   notifications: UserNotification[];
 }
 
+export interface MyProposalsResponse {
+  proposals: StoredProposal[];
+}
+
 export interface StoredProposal extends ProposalDraft {
   moderation_status: ProposalModerationStatus;
   terminology_alerts: TerminologyAlert[];

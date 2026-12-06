@@ -29,7 +29,7 @@ import { ChallengesTab } from '../../../public/src/ChallengesTab';
 import { MethodsAuditTab, SourcesTab } from '../../../public/src/SourcesMethodsVersionsTabs';
 import { authApi, publicApi } from '../api/client';
 import { AuthModal, ChangePasswordModal } from '../components/AuthModal';
-import { InboxDrawer } from '../components/InboxDrawer';
+import { InboxDrawer, type InboxTab } from '../components/InboxDrawer';
 import { OnlineGovernanceTab } from './OnlineGovernanceTab';
 import {
   OnlineProposalDrawer,
@@ -106,6 +106,7 @@ const PublicAppShell: React.FC<{
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [authPrompt, setAuthPrompt] = useState<string | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [inboxInitialTab, setInboxInitialTab] = useState<InboxTab>('messages');
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [changePwOpen, setChangePwOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
@@ -147,6 +148,16 @@ const PublicAppShell: React.FC<{
   useEffect(() => {
     setOverrides(bundle?.site_copy);
   }, [bundle?.site_copy, setOverrides]);
+
+  const knownProblemIds = useMemo(
+    () => new Set<string>((bundle?.open_problems ?? []).map((p) => p.id)),
+    [bundle?.open_problems]
+  );
+
+  const openInbox = useCallback((initialTab: InboxTab = 'messages') => {
+    setInboxInitialTab(initialTab);
+    setInboxOpen(true);
+  }, []);
 
   const isAuthenticated = Boolean(currentUser);
   const isAdmin = currentUser?.role === 'admin';
@@ -741,7 +752,7 @@ const PublicAppShell: React.FC<{
                 <button
                   type="button"
                   className="ed-mail-btn"
-                  onClick={() => setInboxOpen(true)}
+                  onClick={() => openInbox('messages')}
                   aria-label={t('inbox.openAria', 'Open Message Inbox')}
                   title={t('inbox.title', 'Message Inbox')}
                 >
@@ -803,7 +814,7 @@ const PublicAppShell: React.FC<{
                         role="menuitem"
                         onClick={() => {
                           setUserMenuOpen(false);
-                          setInboxOpen(true);
+                          openInbox('messages');
                         }}
                       >
                         <MailIcon size={14} />
@@ -1081,6 +1092,10 @@ const PublicAppShell: React.FC<{
         prefill={drawerPrefill}
         defaultAuthorName={currentUser?.display_name}
         onClose={() => setDrawerOpen(false)}
+        onViewInInbox={() => {
+          setDrawerOpen(false);
+          openInbox('proposals');
+        }}
         onNotify={setToast}
       />
 
@@ -1099,9 +1114,13 @@ const PublicAppShell: React.FC<{
       {currentUser && (
         <InboxDrawer
           open={inboxOpen}
+          initialTab={inboxInitialTab}
+          categories={bundle.categories}
+          knownProblemIds={knownProblemIds}
           onClose={() => setInboxOpen(false)}
           onUnreadCountChange={setUnreadCount}
           onResubmitProposal={handleResubmitFromInbox}
+          onOpenProblem={handleOpenProblem}
           onNotify={setToast}
         />
       )}

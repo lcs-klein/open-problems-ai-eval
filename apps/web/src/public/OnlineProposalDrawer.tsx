@@ -10,6 +10,7 @@ import {
   ChevronDownIcon,
   CopyButton,
   DownloadIcon,
+  MailIcon,
   RotateCcwIcon,
   SearchIcon,
   TerminologyAlertsPanel,
@@ -64,8 +65,9 @@ export const OnlineProposalDrawer: React.FC<{
   prefill: OnlineProposalPrefill | null;
   defaultAuthorName?: string;
   onClose: () => void;
+  onViewInInbox?: () => void;
   onNotify: (message: string) => void;
-}> = ({ open, bundle, prefill, defaultAuthorName, onClose, onNotify }) => {
+}> = ({ open, bundle, prefill, defaultAuthorName, onClose, onViewInInbox, onNotify }) => {
   const { t, catLabel } = useLocale();
   const [draft, setDraft] = useState<ProposalDraft>(() => {
     try {
@@ -386,12 +388,22 @@ export const OnlineProposalDrawer: React.FC<{
 
           {receipt && (
             <div className="ed-panel-soft ed-stack" style={{ gap: '10px', borderColor: 'var(--ed-add)' }}>
-              <div className="ed-between">
+              <div className="ed-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
                 <strong className="ed-small" style={{ color: 'var(--ed-add)' }}>
                   {t('drawer.receiptTitle', 'Proposal Submitted · Tracking ID ')}
                   <span className="ed-mono">{receipt.id}</span>
                 </strong>
-                <div className="ed-inline">
+                <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
+                  {onViewInInbox && (
+                    <button
+                      type="button"
+                      className="ed-btn is-primary is-sm"
+                      onClick={() => onViewInInbox()}
+                    >
+                      <MailIcon size={13} />
+                      <span>{t('drawer.viewInInbox', 'View in Inbox')}</span>
+                    </button>
+                  )}
                   <CopyButton
                     text={receipt.id}
                     label={t('drawer.copyId', 'Copy ID')}
