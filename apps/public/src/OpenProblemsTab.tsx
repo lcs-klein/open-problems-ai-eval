@@ -302,7 +302,7 @@ export const OpenProblemsTab: React.FC<{
         lead={t('guide.home.lead', 'How this platform works:')}
         summary={t(
           'guide.home.summary',
-          '{problems} Open Problems from the paper anchored to {challenges} community-improvable Challenges and {sources} Sources.',
+          '{problems} Open Problems from the paper, alongside {challenges} tentative, unvalidated Challenges (launch test) and {sources} Sources.',
           {
             problems: guideProblemCount,
             challenges: guideChallengeCount,
@@ -337,7 +337,10 @@ export const OpenProblemsTab: React.FC<{
                     <li className="ed-preline">
                       {t(
                         'guide.home.usageDiff',
-                        'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are concrete, actionable research directions nested under—and occasionally bridging across—those Open Problems.'
+                        'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are finer-grained, actionable proposals nested under—and occasionally bridging across—those Open Problems. Note: the current {challenges} challenges are an unvalidated illustrative launch test; human validation and selection have not yet started.',
+                        {
+                          challenges: guideChallengeCount,
+                        }
                       )}
                     </li>
                     <li className="ed-preline">
@@ -955,11 +958,18 @@ export const OpenProblemsTab: React.FC<{
 
                 <div className="ed-stack" style={{ gap: '8px' }}>
                   <div className="ed-between">
-                    <span className="ed-section-label">
-                      {t('problems.mappedChallenges', 'Specific Challenges ({count})', {
-                        count: mappedChallenges.length,
-                      })}
-                    </span>
+                    <div className="ed-inline" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                      <span className="ed-section-label">
+                        {t('problems.mappedChallenges', 'Specific Challenges ({count})', {
+                          count: mappedChallenges.length,
+                        })}
+                      </span>
+                      {mappedChallenges.length > 0 && (
+                        <span className="ed-tag is-caution">
+                          {t('challenges.unvalidatedBadge', 'Unvalidated · Launch test')}
+                        </span>
+                      )}
+                    </div>
                     {mappedChallenges.length > 0 ? (
                       <button
                         type="button"

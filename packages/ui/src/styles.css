@@ -1129,6 +1129,31 @@ button.ed-metric-cell:hover .ed-metric-label {
   overflow: hidden;
 }
 
+.ed-guide-strip.is-caution {
+  border-color: var(--ed-border);
+  border-left: 2px solid var(--ed-accent);
+  background: var(--ed-surface);
+}
+
+.ed-guide-strip.is-caution .ed-guide-summary {
+  color: var(--ed-ink-muted);
+}
+
+.ed-guide-strip.is-caution .ed-guide-summary strong {
+  color: var(--ed-accent);
+}
+
+.ed-guide-strip.is-caution .ed-guide-body {
+  border-top-color: var(--ed-border);
+}
+
+.ed-tag.is-caution {
+  border: 1px dashed var(--ed-border-strong);
+  background: var(--ed-white);
+  color: var(--ed-ink-muted);
+  font-weight: 500;
+}
+
 .ed-guide-bar {
   display: flex;
   align-items: center;

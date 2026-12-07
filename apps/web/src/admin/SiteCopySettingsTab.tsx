@@ -78,7 +78,7 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
         key: 'guide.home.summary',
         label: 'Home Guide Strip Summary (supports {problems}, {challenges}, {sources})',
         defaultEn:
-          '{problems} Open Problems from the paper anchored to {challenges} community-improvable Challenges and {sources} Sources.',
+          '{problems} Open Problems from the paper, alongside {challenges} tentative, unvalidated Challenges (launch test) and {sources} Sources.',
         multiline: true,
       },
       {
@@ -105,9 +105,9 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
       },
       {
         key: 'guide.home.usageDiff',
-        label: 'Home Guide: Open Problems vs. Specific Challenges',
+        label: 'Home Guide: Open Problems vs. Specific Challenges (supports {challenges})',
         defaultEn:
-          'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are concrete, actionable research directions nested under—and occasionally bridging across—those Open Problems.',
+          'Open Problems vs. Specific Challenges: Open Problems (e.g., F.1, T.3) are broad, relatively stable research areas corresponding to Section 4 of the companion paper. Specific Challenges (e.g., F.1.C1–C3) are finer-grained, actionable proposals nested under—and occasionally bridging across—those Open Problems. Note: the current {challenges} challenges are an unvalidated illustrative launch test; human validation and selection have not yet started.',
         multiline: true,
       },
       {
@@ -171,20 +171,25 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
         key: 'heading.challenges.subtitle',
         label: 'Challenges Subtitle',
         defaultEn:
-          'Preliminary research challenges grounded in literature, open for community ownership and refinement.',
+          'Tentative, illustrative challenge proposals for testing the platform—not yet validated, ranked, or endorsed.',
         multiline: true,
       },
       {
         key: 'challenges.noticeLead',
-        label: 'Challenges Notice Lead',
-        defaultEn: 'Community-improvable proposals:',
+        label: 'Challenges Caution Strip Lead',
+        defaultEn: 'Illustrative launch test — not yet validated:',
       },
       {
         key: 'challenges.noticeBody',
-        label: 'Challenges Summary Line (supports {count}, {problems})',
+        label: 'Challenges Caution Strip Summary (supports {count}, {problems})',
         defaultEn:
-          '{count} preliminary research challenges derived from the {problems} Open Problems—open for community refinement and ownership.',
+          'These {count} challenges are tentative, unvalidated examples showing how the platform works—they are not by any means endorsed or supported yet. Human inspection, validation, ranking, and selection have not started.',
         multiline: true,
+      },
+      {
+        key: 'challenges.unvalidatedBadge',
+        label: 'Unvalidated Challenge Card Badge',
+        defaultEn: 'Unvalidated · Launch test',
       },
       {
         key: 'challenges.provenanceEyebrow',
@@ -193,28 +198,28 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
       },
       {
         key: 'challenges.genTitle',
-        label: 'Challenges Pill 1 Label: Generation (supports {count})',
-        defaultEn: 'How the {count} challenges were generated',
+        label: 'Challenges Pill 1 Label: Launch Test (supports {count})',
+        defaultEn: 'Why {count}? (Launch test & 3-per-problem)',
       },
       {
         key: 'challenges.genIntro',
-        label: 'Challenges Generation Intro (supports {count})',
+        label: 'Challenges Pill 1 Intro (supports {count})',
         defaultEn:
-          'These {count} entries are actionable research challenges (not {count} standalone papers) created to seed the platform’s third tier via AI-assisted structured synthesis under a human-defined protocol, followed by automated consistency checks and human spot-checking to verify extraction quality:',
+          'These {count} entries are tentative, illustrative challenge proposals (not {count} standalone papers) generated as an initial launch drill to demonstrate how challenges can be populated and inspected on the platform. Because they are an unvetted test set, individual items may be strong, weak, or uneven—whether AI-assisted or human-written.',
         multiline: true,
       },
       {
         key: 'challenges.genGrounding',
-        label: 'Challenges Generation Bullet 1: Section 4 Grounding',
+        label: 'Challenges Pill 1 Bullet 1: Why 3 Per Problem (supports {problems}, {near}, {medium}, {long})',
         defaultEn:
-          'Strict Section 4 grounding: Each subsection of Section 4 in the companion paper is authored in three parts—Problem Landscape, Existing Attempts, and Outlook. Challenges were distilled directly from those unresolved bottlenecks and proposed directions rather than free-form literature mining.',
+          'Why exactly 3 per Open Problem: For this initial test, we used a uniform AI-assisted structured synthesis protocol that distilled three fixed time horizons per Section 4 subsection (from Problem Landscape, Existing Attempts, and Outlook)—{near} near-term (6–18 months, .C1), {medium} medium-term methodological (1–3 years, .C2), and {long} long-term foundational (.C3) entries. This uniform 3-per-problem count is purely an artificial scaffolding choice for the launch drill: in reality, some Open Problems should accumulate many more challenges and others far fewer.',
         multiline: true,
       },
       {
         key: 'challenges.genHorizons',
-        label: 'Challenges Generation Bullet 2: Horizons (supports {problems}, {near}, {medium}, {long})',
+        label: 'Challenges Pill 1 Bullet 2: Technical Checks Only (supports {citations}, {sources})',
         defaultEn:
-          'Three-horizon decomposition: Every one of the {problems} Open Problems was decomposed into three structured seed challenges with a verifiable first milestone—{near} near-term (6–18 months, .C1), {medium} medium-term methodological (1–3 years, .C2), and {long} long-term foundational challenges (.C3).',
+          'Technical checks only—not scientific validation: Automated scripts and brief technical spot-checks verified only JSON structure, locked manuscript terminology, and that all {citations} citation IDs (across {sources} references) exist in the parent subsection’s bibliography. No substantive human quality review or endorsement has been performed.',
         multiline: true,
       },
       {
@@ -224,42 +229,42 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
       },
       {
         key: 'challenges.mapIntro',
-        label: 'Challenges Mapping Intro',
+        label: 'Challenges Pill 2 Intro (supports {problems})',
         defaultEn:
-          'Every challenge links back to the paper’s taxonomy through a two-layer mapping structure:',
+          'Every challenge links to the paper’s {problems} Open Problems through a two-layer mapping structure—like the challenge wording itself, these initial links are tentative and open to human correction:',
         multiline: true,
       },
       {
         key: 'challenges.mapPrimary',
-        label: 'Challenges Mapping Bullet 1: Primary Anchor (supports {problems})',
+        label: 'Challenges Pill 2 Bullet 1: Primary Anchor (supports {problems})',
         defaultEn:
-          'Primary 1-to-1 anchor: Each challenge inherits a single primary parent Open Problem from the exact Section 4 subsection it was extracted from (encoded in its ID, e.g., F.1.C1 → F.1), ensuring complete coverage across all {problems} Open Problems.',
+          'Primary 1-to-1 anchor: Each test entry inherits a single primary parent Open Problem from the Section 4 subsection used to draft it (encoded in its ID, e.g., F.1.C1 → F.1), covering all {problems} Open Problems.',
         multiline: true,
       },
       {
         key: 'challenges.mapCross',
-        label: 'Challenges Mapping Bullet 2: Cross-Links (supports {single}, {cross}, {intraCat}, {crossCat})',
+        label: 'Challenges Pill 2 Bullet 2: Cross-Links (supports {single}, {cross}, {intraCat}, {crossCat})',
         defaultEn:
-          'Secondary cross-problem links: Where a concrete research task or deliverable spans conceptual, methodological, or citation dependencies across multiple problems, secondary links are attached. Currently, {single} challenges map exclusively to their primary Open Problem, while {cross} carry cross-links to 2–4 Open Problems ({intraCat} within the same category and {crossCat} bridging across categories).',
+          'Secondary cross-problem links: Where a proposed task spans conceptual, methodological, or citation dependencies across problems, secondary links are attached. Currently, {single} entries link only to their primary Open Problem and {cross} carry cross-links to 2–4 Open Problems ({intraCat} within the same category and {crossCat} bridging across categories).',
         multiline: true,
       },
       {
         key: 'challenges.reviewTitle',
-        label: 'Challenges Pill 3 Label: Validation & Review',
-        defaultEn: 'Validation & community review',
+        label: 'Challenges Pill 3 Label: Not Validated & Future Proposals',
+        defaultEn: 'Not yet validated · How proposals will work',
       },
       {
         key: 'challenges.genValidation',
-        label: 'Challenges Review Bullet 1: Validation (supports {citations}, {sources})',
+        label: 'Challenges Pill 3 Bullet 1: Not Validated Disclaimer (supports {count})',
         defaultEn:
-          'Automated validation & provisional status: Pipeline checks enforce locked manuscript terminology and verify that all {citations} evidence citations (2–3 per challenge across {sources} unique references) strictly match the parent subsection’s bibliography. Unlike the co-author-vetted Open Problems, these seeds have not been individually peer-vetted by all co-authors and are intended to evolve through community proposals.',
+          'Not supported or validated yet: These {count} illustrative challenges are not by any means endorsed, supported, or validated by the paper’s co-authors or the International Programme on AI Evaluation. The platform exists to inspect, validate, rank, refine, merge, split, or reject proposed challenges—and that human review and selection process has not yet started.',
         multiline: true,
       },
       {
         key: 'challenges.mapGovernance',
-        label: 'Challenges Review Bullet 2: Community Curation',
+        label: 'Challenges Pill 3 Bullet 2: Multiple Future Proposal Pathways',
         defaultEn:
-          'Community curation: Following a Wikipedia-style human moderation model, researchers can use Claim / Update or Submit a proposal to claim ownership, refine wording or milestones, add or adjust problem mappings, or split, merge, and propose new challenges. All edits are reviewed by human editors before publication.',
+          'Multiple pathways for future proposals: Going forward, the platform is designed to welcome challenge proposals created in different ways—following the paper’s top-down structure, emerging fully bottom-up from the broader literature or Table 2 sources (which include our own Programme), or authored directly by human researchers. Ultimately, human editorial review and community selection are what determine which challenges endure; use Claim / Update or Submit a proposal to participate.',
         multiline: true,
       },
       {

@@ -156,10 +156,11 @@ export const ChallengesTab: React.FC<{
   return (
     <div className="ed-stack">
       <CollapsibleGuideStrip
-        lead={t('challenges.noticeLead', 'Community-improvable proposals:')}
+        tone="caution"
+        lead={t('challenges.noticeLead', 'Illustrative launch test — not yet validated:')}
         summary={t(
           'challenges.noticeBody',
-          '{count} preliminary research challenges derived from the {problems} Open Problems—open for community refinement and ownership.',
+          'These {count} challenges are tentative, unvalidated examples showing how the platform works—they are not by any means endorsed or supported yet. Human inspection, validation, ranking, and selection have not started.',
           {
             count: bundle.specific_challenges.length,
             problems: bundle.open_problems.length,
@@ -178,7 +179,7 @@ export const ChallengesTab: React.FC<{
               id: 'generation',
               label: t(
                 'challenges.genTitle',
-                'How the {count} challenges were generated',
+                'Why {count}? (Launch test & 3-per-problem)',
                 {
                   count: bundle.specific_challenges.length,
                 }
@@ -188,7 +189,7 @@ export const ChallengesTab: React.FC<{
                   <p className="ed-guide-text ed-preline">
                     {t(
                       'challenges.genIntro',
-                      'These {count} entries are actionable research challenges (not {count} standalone papers) created to seed the platform’s third tier via AI-assisted structured synthesis under a human-defined protocol, followed by automated consistency checks and human spot-checking to verify extraction quality:',
+                      'These {count} entries are tentative, illustrative challenge proposals (not {count} standalone papers) generated as an initial launch drill to demonstrate how challenges can be populated and inspected on the platform. Because they are an unvetted test set, individual items may be strong, weak, or uneven—whether AI-assisted or human-written.',
                       {
                         count: bundle.specific_challenges.length,
                       }
@@ -198,18 +199,22 @@ export const ChallengesTab: React.FC<{
                     <li className="ed-preline">
                       {t(
                         'challenges.genGrounding',
-                        'Strict Section 4 grounding: Each subsection of Section 4 in the companion paper is authored in three parts—Problem Landscape, Existing Attempts, and Outlook. Challenges were distilled directly from those unresolved bottlenecks and proposed directions rather than free-form literature mining.'
-                      )}
-                    </li>
-                    <li className="ed-preline">
-                      {t(
-                        'challenges.genHorizons',
-                        'Three-horizon decomposition: Every one of the {problems} Open Problems was decomposed into three structured seed challenges with a verifiable first milestone—{near} near-term (6–18 months, .C1), {medium} medium-term methodological (1–3 years, .C2), and {long} long-term foundational challenges (.C3).',
+                        'Why exactly 3 per Open Problem: For this initial test, we used a uniform AI-assisted structured synthesis protocol that distilled three fixed time horizons per Section 4 subsection (from Problem Landscape, Existing Attempts, and Outlook)—{near} near-term (6–18 months, .C1), {medium} medium-term methodological (1–3 years, .C2), and {long} long-term foundational (.C3) entries. This uniform 3-per-problem count is purely an artificial scaffolding choice for the launch drill: in reality, some Open Problems should accumulate many more challenges and others far fewer.',
                         {
                           problems: bundle.open_problems.length,
                           near: provenanceStats.near,
                           medium: provenanceStats.medium,
                           long: provenanceStats.long,
+                        }
+                      )}
+                    </li>
+                    <li className="ed-preline">
+                      {t(
+                        'challenges.genHorizons',
+                        'Technical checks only—not scientific validation: Automated scripts and brief technical spot-checks verified only JSON structure, locked manuscript terminology, and that all {citations} citation IDs (across {sources} references) exist in the parent subsection’s bibliography. No substantive human quality review or endorsement has been performed.',
+                        {
+                          citations: provenanceStats.citations,
+                          sources: provenanceStats.sources,
                         }
                       )}
                     </li>
@@ -225,14 +230,17 @@ export const ChallengesTab: React.FC<{
                   <p className="ed-guide-text ed-preline">
                     {t(
                       'challenges.mapIntro',
-                      'Every challenge links back to the paper’s taxonomy through a two-layer mapping structure:'
+                      'Every challenge links to the paper’s {problems} Open Problems through a two-layer mapping structure—like the challenge wording itself, these initial links are tentative and open to human correction:',
+                      {
+                        problems: bundle.open_problems.length,
+                      }
                     )}
                   </p>
                   <ul className="ed-guide-list">
                     <li className="ed-preline">
                       {t(
                         'challenges.mapPrimary',
-                        'Primary 1-to-1 anchor: Each challenge inherits a single primary parent Open Problem from the exact Section 4 subsection it was extracted from (encoded in its ID, e.g., F.1.C1 → F.1), ensuring complete coverage across all {problems} Open Problems.',
+                        'Primary 1-to-1 anchor: Each test entry inherits a single primary parent Open Problem from the Section 4 subsection used to draft it (encoded in its ID, e.g., F.1.C1 → F.1), covering all {problems} Open Problems.',
                         {
                           problems: bundle.open_problems.length,
                         }
@@ -241,7 +249,7 @@ export const ChallengesTab: React.FC<{
                     <li className="ed-preline">
                       {t(
                         'challenges.mapCross',
-                        'Secondary cross-problem links: Where a concrete research task or deliverable spans conceptual, methodological, or citation dependencies across multiple problems, secondary links are attached. Currently, {single} challenges map exclusively to their primary Open Problem, while {cross} carry cross-links to 2–4 Open Problems ({intraCat} within the same category and {crossCat} bridging across categories).',
+                        'Secondary cross-problem links: Where a proposed task spans conceptual, methodological, or citation dependencies across problems, secondary links are attached. Currently, {single} entries link only to their primary Open Problem and {cross} carry cross-links to 2–4 Open Problems ({intraCat} within the same category and {crossCat} bridging across categories).',
                         {
                           single: provenanceStats.single,
                           cross: provenanceStats.cross,
@@ -256,23 +264,22 @@ export const ChallengesTab: React.FC<{
             },
             {
               id: 'review',
-              label: t('challenges.reviewTitle', 'Validation & community review'),
+              label: t('challenges.reviewTitle', 'Not yet validated · How proposals will work'),
               content: (
                 <ul className="ed-guide-list">
                   <li className="ed-preline">
                     {t(
                       'challenges.genValidation',
-                      'Automated validation & provisional status: Pipeline checks enforce locked manuscript terminology and verify that all {citations} evidence citations (2–3 per challenge across {sources} unique references) strictly match the parent subsection’s bibliography. Unlike the co-author-vetted Open Problems, these seeds have not been individually peer-vetted by all co-authors and are intended to evolve through community proposals.',
+                      'Not supported or validated yet: These {count} illustrative challenges are not by any means endorsed, supported, or validated by the paper’s co-authors or the International Programme on AI Evaluation. The platform exists to inspect, validate, rank, refine, merge, split, or reject proposed challenges—and that human review and selection process has not yet started.',
                       {
-                        citations: provenanceStats.citations,
-                        sources: provenanceStats.sources,
+                        count: bundle.specific_challenges.length,
                       }
                     )}
                   </li>
                   <li className="ed-preline">
                     {t(
                       'challenges.mapGovernance',
-                      'Community curation: Following a Wikipedia-style human moderation model, researchers can use Claim / Update or Submit a proposal to claim ownership, refine wording or milestones, add or adjust problem mappings, or split, merge, and propose new challenges. All edits are reviewed by human editors before publication.'
+                      'Multiple pathways for future proposals: Going forward, the platform is designed to welcome challenge proposals created in different ways—following the paper’s top-down structure, emerging fully bottom-up from the broader literature or Table 2 sources (which include our own Programme), or authored directly by human researchers. Ultimately, human editorial review and community selection are what determine which challenges endure; use Claim / Update or Submit a proposal to participate.'
                     )}
                   </li>
                 </ul>
@@ -427,6 +434,11 @@ export const ChallengesTab: React.FC<{
                 <span className="ed-sep">·</span>
                 <span className="ed-tag">{c.kind}</span>
                 {c.tractability && <span className="ed-tag">{c.tractability}</span>}
+                {c.status !== 'Validated' && c.status !== 'Approved' && (
+                  <span className="ed-tag is-caution">
+                    {t('challenges.unvalidatedBadge', 'Unvalidated · Launch test')}
+                  </span>
+                )}
               </div>
               <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
                 {c.problem_ids.map((pid) => (

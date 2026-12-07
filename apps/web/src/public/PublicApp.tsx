@@ -422,7 +422,7 @@ const PublicAppShell: React.FC<{
       title: t('heading.challenges.title', 'Specific Research Challenges'),
       subtitle: t(
         'heading.challenges.subtitle',
-        'Preliminary research challenges grounded in literature, open for community ownership and refinement.'
+        'Tentative, illustrative challenge proposals for testing the platform—not yet validated, ranked, or endorsed.'
       ),
     },
     sources: {

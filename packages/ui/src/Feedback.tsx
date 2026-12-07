@@ -97,13 +97,25 @@ export const CollapsibleGuideStrip: React.FC<{
   openLabel: string;
   closeLabel: string;
   defaultOpen?: boolean;
+  tone?: 'default' | 'caution';
   children: React.ReactNode;
-}> = ({ lead, summary, openLabel, closeLabel, defaultOpen = false, children }) => {
+}> = ({
+  lead,
+  summary,
+  openLabel,
+  closeLabel,
+  defaultOpen = false,
+  tone = 'default',
+  children,
+}) => {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
 
   return (
-    <section className="ed-guide-strip" aria-label={lead.replace(/[:：]\s*$/, '')}>
+    <section
+      className={`ed-guide-strip ${tone === 'caution' ? 'is-caution' : ''}`}
+      aria-label={lead.replace(/[:：]\s*$/, '')}
+    >
       <div className="ed-guide-bar">
         <span className="ed-guide-summary">
           <strong>{lead}</strong> {summary}
