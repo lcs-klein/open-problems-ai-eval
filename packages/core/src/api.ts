@@ -146,8 +146,6 @@ export interface PublicBootstrapResponse {
   bundle: PublicBundle;
   releases: ReleaseRecord[];
   updated_at: string;
-  access_level: 'preview' | 'full';
-  preview_limit?: number;
   counts?: {
     open_problems: number;
     specific_challenges: number;

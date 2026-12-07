@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { getCookie } from 'hono/cookie';
 import {
   checkPublicSafe,
   validateProposal,
@@ -12,7 +11,7 @@ import {
   type ReferenceItem,
 } from '@opae/core';
 import type { AppEnv } from '../env';
-import { requireAuth, resolveSessionUser, SESSION_COOKIE_NAME } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
 import { checkRateLimit, getClientIp, getClientIpHash } from '../middleware/rateLimit';
 import { verifyTurnstileToken } from '../middleware/turnstile';
 import { generateId } from '../services/crypto';
@@ -24,7 +23,6 @@ import {
   mapChallenge,
   mapDecision,
   mapPeerReview,
-  mapPreviewOpenProblem,
   mapProposal,
   mapPublicOpenProblem,
   mapReference,
@@ -44,8 +42,6 @@ import { dispatchWebhook } from '../services/notify';
 
 export const publicRoutes = new Hono<AppEnv>();
 
-export const PREVIEW_PROBLEM_LIMIT = 5;
-
 const VALID_CATEGORIES = new Set<CategoryCode>(['F', 'T', 'V', 'D', 'L', 'I', 'P']);
 const VALID_PROPOSAL_TYPES = new Set<ProposalType>([
   'add',
@@ -60,141 +56,8 @@ const VALID_STANCES = new Set<PeerReview['stance']>(['support', 'revise', 'objec
 
 publicRoutes.get('/bootstrap', async (c) => {
   const db = c.env.DB;
-  const session = await resolveSessionUser(db, getCookie(c, SESSION_COOKIE_NAME));
 
-  // Resolve site_settings first so guest preview toggle & limit are admin-configurable
-  const settingsRow = await db
-    .prepare("SELECT value_json FROM agenda_meta WHERE key = 'site_settings'")
-    .first<{ value_json: string }>();
-  const siteSettings = normalizeSiteSettings(parseJson(settingsRow?.value_json, null));
-  const usePreviewMode = !session && siteSettings.guest_preview_enabled;
-
-  // Unauthenticated visitors receive strictly limited server-side preview data when guest preview gating is enabled
-  if (usePreviewMode) {
-    const previewLimit = siteSettings.guest_preview_limit;
-    const [
-      metaRes,
-      previewProblemsRes,
-      probCountRes,
-      chalCountRes,
-      refCountRes,
-      propCountRes,
-      revCountRes,
-      decCountRes,
-      relCountRes,
-      currentRelRes,
-    ] = await db.batch([
-      db.prepare(
-        "SELECT key, value_json, updated_at FROM agenda_meta WHERE key IN ('schema_version', 'taxonomy', 'project', 'categories', 'current_version', 'site_copy')"
-      ),
-      db
-        .prepare(
-          `SELECT id, category, title, description, scores_json, paper_section_id,
-                  manuscript_alignment, status, lineage_json, provenance_json,
-                  governance_json, terminology_alerts_json, public_extra_json,
-                  sort_order, updated_at, updated_by
-           FROM open_problems
-           WHERE status = 'active'
-           ORDER BY sort_order ASC, id ASC
-           LIMIT ?`
-        )
-        .bind(previewLimit),
-      db.prepare("SELECT COUNT(*) AS cnt FROM open_problems WHERE status = 'active'"),
-      db.prepare('SELECT COUNT(*) AS cnt FROM specific_challenges WHERE is_active = 1'),
-      db.prepare('SELECT COUNT(*) AS cnt FROM public_references'),
-      db.prepare("SELECT COUNT(*) AS cnt FROM proposals WHERE moderation_status = 'approved'"),
-      db.prepare("SELECT COUNT(*) AS cnt FROM peer_reviews WHERE moderation_status = 'approved'"),
-      db.prepare('SELECT COUNT(*) AS cnt FROM collective_decisions'),
-      db.prepare('SELECT COUNT(*) AS cnt FROM agenda_releases'),
-      db.prepare('SELECT id FROM agenda_releases WHERE is_current = 1 LIMIT 1'),
-    ]);
-
-    const metaMap: Record<string, unknown> = {};
-    let latestUpdate = '';
-    for (const row of (metaRes.results || []) as Array<{
-      key: string;
-      value_json: string;
-      updated_at: string;
-    }>) {
-      metaMap[row.key] = parseJson(row.value_json, null);
-      if (row.updated_at > latestUpdate) latestUpdate = row.updated_at;
-    }
-
-    const previewProblems = (
-      (previewProblemsRes.results || []) as unknown as OpenProblemRow[]
-    ).map((r) => {
-      if (r.updated_at > latestUpdate) latestUpdate = r.updated_at;
-      return mapPreviewOpenProblem(r);
-    });
-
-    const getCnt = (res: D1Result<unknown>) =>
-      Number(((res.results || [])[0] as { cnt?: number } | undefined)?.cnt ?? 0);
-
-    const totalProblems = getCnt(probCountRes);
-    const totalChallenges = getCnt(chalCountRes);
-    const totalRefs = getCnt(refCountRes);
-    const totalGov = getCnt(propCountRes) + getCnt(revCountRes) + getCnt(decCountRes);
-    const totalReleases = getCnt(relCountRes);
-    const currentRelId = ((currentRelRes.results || [])[0] as { id?: string } | undefined)?.id;
-    const currentVersion =
-      currentRelId ||
-      (typeof metaMap.current_version === 'string'
-        ? metaMap.current_version
-        : 'screening-2026-11-11-v1');
-
-    const bundle: PublicBundle = {
-      schema_version: Number(metaMap.schema_version ?? 2),
-      taxonomy: (metaMap.taxonomy as PublicBundle['taxonomy']) ?? DEFAULT_TAXONOMY,
-      project: (metaMap.project as PublicBundle['project']) ?? DEFAULT_PROJECT,
-      site_settings: siteSettings,
-      site_copy: normalizeSiteCopy(metaMap.site_copy),
-      categories: (metaMap.categories as PublicBundle['categories']) ?? DEFAULT_CATEGORIES,
-      rubric: [],
-      terminology_rules: [],
-      open_problems: previewProblems,
-      specific_challenges: [],
-      references: [],
-      source_audit: {},
-      participation: {
-        current_version: currentVersion,
-        proposals: [],
-        reviews: [],
-        decisions: [],
-        challenges: [],
-        releases: [],
-        challenge_updates: [],
-      },
-      version_snapshots: {},
-      generation_method: {},
-      provenance_audit: {},
-      editorial_audit: {},
-      screening_alternatives: {},
-      screening_frontier: [],
-      manuscript_review: {},
-      generation_upstream: {},
-      openness_review: {},
-      reproduce_packages: [],
-    };
-
-    c.header('Cache-Control', 'private, no-store');
-    const response: PublicBootstrapResponse = {
-      bundle,
-      releases: [],
-      updated_at: latestUpdate || new Date().toISOString(),
-      access_level: 'preview',
-      preview_limit: previewLimit,
-      counts: {
-        open_problems: totalProblems,
-        specific_challenges: totalChallenges,
-        references: totalRefs,
-        governance_records: totalGov,
-        releases: totalReleases,
-      },
-    };
-    return c.json(response);
-  }
-
-  // Authenticated users (or all visitors when guest_preview_enabled is false) receive the full public agenda dataset
+  // All visitors (authenticated or guest) receive the full public agenda dataset
   const [
     metaRes,
     problemsRes,
@@ -306,6 +169,8 @@ publicRoutes.get('/bootstrap', async (c) => {
       ? metaMap.current_version
       : 'screening-2026-11-11-v1');
 
+  const siteSettings = normalizeSiteSettings(metaMap.site_settings);
+
   const bundle: PublicBundle = {
     schema_version: Number(metaMap.schema_version ?? 2),
     taxonomy: (metaMap.taxonomy as PublicBundle['taxonomy']) ?? DEFAULT_TAXONOMY,
@@ -345,7 +210,6 @@ publicRoutes.get('/bootstrap', async (c) => {
     bundle,
     releases,
     updated_at: latestUpdate || new Date().toISOString(),
-    access_level: 'full',
     counts: {
       open_problems: openProblems.length,
       specific_challenges: specificChallenges.length,

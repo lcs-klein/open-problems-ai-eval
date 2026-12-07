@@ -3296,33 +3296,6 @@ button.ed-tag.is-ink:hover {
   background: var(--ed-border);
 }
 
-/* Preview Gating */
-.ed-card.is-locked {
-  position: relative;
-  cursor: pointer;
-}
-
-.ed-card.is-locked:hover {
-  border-color: var(--ed-accent-border);
-  background: var(--ed-white);
-}
-
-.ed-lock-banner {
-  border: 1px dashed var(--ed-accent-border);
-  background: var(--ed-accent-soft);
-  border-radius: 12px;
-  padding: 20px 22px;
-  display: grid;
-  gap: 10px;
-  text-align: center;
-  justify-items: center;
-}
-
-.ed-tab-lock-icon {
-  opacity: 0.55;
-  margin-left: 2px;
-}
-
 /* Inbox Drawer */
 .ed-inbox-tabs {
   display: grid;

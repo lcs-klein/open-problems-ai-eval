@@ -6,7 +6,7 @@ import type {
   ProposalDraft,
   PublicBundle,
 } from '@opae/core';
-import { CopyButton, DownloadIcon, PlusIcon, ShieldIcon, useLocale } from '@opae/ui';
+import { CopyButton, DownloadIcon, LockIcon, PlusIcon, ShieldIcon, useLocale } from '@opae/ui';
 import { ApiError, publicApi } from '../api/client';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 
@@ -15,6 +15,7 @@ export const OnlineGovernanceTab: React.FC<{
   currentUser: AuthUser | null;
   initialTargetId: string;
   onNewProposal: () => void;
+  onRequireAuth: (message: string) => void;
   onOpenProblem: (problemId: string) => void;
   onGoAdmin: () => void;
   onNotify: (msg: string) => void;
@@ -23,6 +24,7 @@ export const OnlineGovernanceTab: React.FC<{
   currentUser,
   initialTargetId,
   onNewProposal,
+  onRequireAuth,
   onOpenProblem,
   onGoAdmin,
   onNotify,
@@ -49,10 +51,26 @@ export const OnlineGovernanceTab: React.FC<{
     setReviewForm((prev) => ({ ...prev, target_id: initialTargetId }));
   }, [initialTargetId]);
 
+  useEffect(() => {
+    if (!currentUser?.display_name) return;
+    setReviewForm((prev) =>
+      prev.reviewer_name.trim() ? prev : { ...prev, reviewer_name: currentUser.display_name }
+    );
+  }, [currentUser?.display_name]);
+
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
     setReviewReceipt(null);
+    if (!currentUser) {
+      onRequireAuth(
+        t(
+          'auth.promptReview',
+          'Please sign in before submitting a peer review so review updates can be delivered to your inbox.'
+        )
+      );
+      return;
+    }
     if (!reviewForm.reviewer_name.trim() || reviewForm.summary.trim().length < 10) {
       setSubmitError(
         t(
@@ -329,19 +347,37 @@ export const OnlineGovernanceTab: React.FC<{
           )}
 
           <div className="ed-actions-row">
-            <button
-              type="submit"
-              className="ed-btn is-primary is-sm"
-              disabled={
-                submitting ||
-                !reviewForm.reviewer_name.trim() ||
-                reviewForm.summary.trim().length < 10
-              }
-            >
-              {submitting
-                ? t('governance.s2.submitting', 'Submitting…')
-                : t('governance.s2.submitBtn', 'Submit Peer Review')}
-            </button>
+            {currentUser ? (
+              <button
+                type="submit"
+                className="ed-btn is-primary is-sm"
+                disabled={
+                  submitting ||
+                  !reviewForm.reviewer_name.trim() ||
+                  reviewForm.summary.trim().length < 10
+                }
+              >
+                {submitting
+                  ? t('governance.s2.submitting', 'Submitting…')
+                  : t('governance.s2.submitBtn', 'Submit Peer Review')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ed-btn is-primary is-sm"
+                onClick={() =>
+                  onRequireAuth(
+                    t(
+                      'auth.promptReview',
+                      'Please sign in before submitting a peer review so review updates can be delivered to your inbox.'
+                    )
+                  )
+                }
+              >
+                <LockIcon size={12} />
+                <span>{t('governance.s2.signInToSubmit', 'Sign In to Submit Peer Review')}</span>
+              </button>
+            )}
           </div>
         </form>
 

@@ -49,6 +49,42 @@ const VALID_TABS: TabId[] = [
 ];
 
 const DEFAULT_VISIBLE_TABS: TabId[] = ['problems', 'challenges', 'sources'];
+const PENDING_PROPOSAL_STORAGE_KEY = 'opae_pending_proposal_resume_v1';
+
+interface PendingProposalResume {
+  prefill: OnlineProposalPrefill | null;
+  returnHash: string;
+}
+
+function savePendingProposal(resume: PendingProposalResume): void {
+  try {
+    sessionStorage.setItem(PENDING_PROPOSAL_STORAGE_KEY, JSON.stringify(resume));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readPendingProposal(): PendingProposalResume | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_PROPOSAL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingProposalResume>;
+    return {
+      prefill: parsed.prefill ?? null,
+      returnHash: typeof parsed.returnHash === 'string' ? parsed.returnHash : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingProposalStorage(): void {
+  try {
+    sessionStorage.removeItem(PENDING_PROPOSAL_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function parseHash(visibleTabs?: ReadonlySet<TabId>): {
   tab: TabId;
@@ -92,7 +128,6 @@ const PublicAppShell: React.FC<{
 
   const [bundle, setBundle] = useState<PublicBundle | null>(null);
   const [releases, setReleases] = useState<ReleaseRecord[]>([]);
-  const [accessLevel, setAccessLevel] = useState<'preview' | 'full'>('preview');
   const [serverCounts, setServerCounts] = useState<PublicBootstrapResponse['counts']>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -105,11 +140,13 @@ const PublicAppShell: React.FC<{
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [authPrompt, setAuthPrompt] = useState<string | null>(null);
+  const [githubAuthCompleted, setGithubAuthCompleted] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [inboxInitialTab, setInboxInitialTab] = useState<InboxTab>('messages');
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [changePwOpen, setChangePwOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+  const pendingProposalRef = useRef<PendingProposalResume | null>(null);
 
   // Navigation & view state
   const [tab, setTab] = useState<TabId>(initialRoute.tab);
@@ -161,7 +198,6 @@ const PublicAppShell: React.FC<{
 
   const isAuthenticated = Boolean(currentUser);
   const isAdmin = currentUser?.role === 'admin';
-  const isPreviewLocked = accessLevel === 'preview';
 
   const openAuthPrompt = useCallback((message: string | null = null, mode: 'login' | 'register' = 'login') => {
     setAuthPrompt(message);
@@ -184,7 +220,6 @@ const PublicAppShell: React.FC<{
       ]);
       setBundle(bootRes.bundle);
       setReleases(bootRes.releases);
-      setAccessLevel(bootRes.access_level);
       setServerCounts(bootRes.counts);
       setReviewTargetId((prev) => prev || bootRes.bundle.open_problems[0]?.id || '');
 
@@ -214,8 +249,10 @@ const PublicAppShell: React.FC<{
     window.history.replaceState(null, '', cleanUrl);
 
     if (authStatus === 'github_ok') {
+      setGithubAuthCompleted(true);
       setToast(t('auth.welcomeBack', 'Welcome back, {name}.', { name: 'GitHub' }));
     } else if (authError) {
+      pendingProposalRef.current = readPendingProposal();
       const msgMap: Record<string, string> = {
         github_cancelled: t('auth.errGithubCancelled', 'GitHub sign-in was cancelled.'),
         github_state_mismatch: t(
@@ -246,29 +283,37 @@ const PublicAppShell: React.FC<{
     }
   }, [openAuthPrompt, t]);
 
-  // Enforce gating on initial direct deep links (e.g. #problems/C.F1a or #challenges) when preview-locked
+  // Redirect hidden tabs back to Open Problems once settings load
   useEffect(() => {
     if (!authChecked || !bundle) return;
     if (!visibleTabsSet.has(tab)) {
       setTab('problems');
       window.history.replaceState(null, '', '#problems');
-      return;
     }
-    if (!isPreviewLocked) return;
-    if (tab !== 'problems') {
-      setTab('problems');
-      window.history.replaceState(null, '', '#problems');
-      openAuthPrompt(
-        t('auth.promptProblemDetail', 'Please sign in to access full Open Problem details and all sections.')
-      );
-    } else if (focusedProblemId) {
-      setFocusedProblemId('');
-      window.history.replaceState(null, '', '#problems');
-      openAuthPrompt(
-        t('auth.promptProblemDetail', 'Please sign in to inspect full Open Problem details.')
-      );
+  }, [authChecked, bundle, visibleTabsSet, tab]);
+
+  // Resume pending proposal drawer after returning from GitHub OAuth
+  useEffect(() => {
+    if (!githubAuthCompleted || !authChecked || !currentUser || !bundle) return;
+    setGithubAuthCompleted(false);
+    const pending = readPendingProposal();
+    clearPendingProposalStorage();
+    pendingProposalRef.current = null;
+    if (!pending) return;
+
+    if (pending.returnHash) {
+      window.history.replaceState(null, '', pending.returnHash);
+      const parsed = parseHash(visibleTabsSet);
+      if (!parsed.redirectedFromHidden) {
+        setTab(parsed.tab);
+        if (parsed.tab === 'problems') setFocusedProblemId(parsed.itemId ?? '');
+        if (parsed.tab === 'challenges') setChallengeProblemFilter(parsed.problemFilter ?? '');
+        if (parsed.tab === 'sources') setFocusedSourceId(parsed.itemId ?? '');
+      }
     }
-  }, [authChecked, bundle, isPreviewLocked, visibleTabsSet, tab, focusedProblemId, openAuthPrompt, t]);
+    setDrawerPrefill(pending.prefill);
+    setDrawerOpen(true);
+  }, [githubAuthCompleted, authChecked, currentUser, bundle, visibleTabsSet]);
 
   // Refresh unread badge when returning focus to the browser tab
   useEffect(() => {
@@ -314,14 +359,6 @@ const PublicAppShell: React.FC<{
         window.history.replaceState(null, '', '#problems');
         return;
       }
-      if (isPreviewLocked && (parsed.tab !== 'problems' || parsed.itemId)) {
-        setTab('problems');
-        setFocusedProblemId('');
-        openAuthPrompt(
-          t('auth.promptProblemDetail', 'Please sign in to view full Open Problem details and all sections.')
-        );
-        return;
-      }
       setTab(parsed.tab);
       if (parsed.tab === 'problems') setFocusedProblemId(parsed.itemId ?? '');
       if (parsed.tab === 'challenges') setChallengeProblemFilter(parsed.problemFilter ?? '');
@@ -329,13 +366,20 @@ const PublicAppShell: React.FC<{
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [isPreviewLocked, visibleTabsSet, openAuthPrompt, t]);
+  }, [visibleTabsSet]);
 
   const handleAuthSuccess = async (user: AuthUser, isNewRegistration: boolean) => {
+    const pendingProposal = pendingProposalRef.current ?? readPendingProposal();
+    pendingProposalRef.current = null;
+    clearPendingProposalStorage();
     setAuthModalOpen(false);
     setAuthPrompt(null);
     setCurrentUser(user);
     await loadAllData();
+    if (pendingProposal) {
+      setDrawerPrefill(pendingProposal.prefill);
+      setDrawerOpen(true);
+    }
     setToast(
       isNewRegistration
         ? t('auth.registeredToast', 'Account created! Welcome, {name}.', { name: user.display_name })
@@ -346,12 +390,12 @@ const PublicAppShell: React.FC<{
   const handleLogout = async () => {
     setUserMenuOpen(false);
     setInboxOpen(false);
+    setDrawerOpen(false);
+    pendingProposalRef.current = null;
+    clearPendingProposalStorage();
     await authApi.logout().catch(() => undefined);
     setCurrentUser(null);
     setUnreadCount(0);
-    setFocusedProblemId('');
-    setTab('problems');
-    syncHash('problems');
     await loadAllData();
     setToast(t('auth.loggedOutToast', 'You have signed out.'));
   };
@@ -461,18 +505,10 @@ const PublicAppShell: React.FC<{
     }
   };
 
-  const navigateTab = (next: TabId, label?: string) => {
+  const navigateTab = (next: TabId) => {
     if (!visibleTabsSet.has(next)) {
       setTab('problems');
       syncHash('problems');
-      return;
-    }
-    if (isPreviewLocked && next !== 'problems') {
-      openAuthPrompt(
-        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
-          tab: label || next,
-        })
-      );
       return;
     }
     if (next !== tab) {
@@ -497,12 +533,6 @@ const PublicAppShell: React.FC<{
   };
 
   const handleOpenProblem = (problemId: string) => {
-    if (isPreviewLocked) {
-      openAuthPrompt(
-        t('auth.promptProblemDetail', 'Please sign in to inspect full Open Problem details.')
-      );
-      return;
-    }
     if (tab !== 'problems') {
       scrollTopForTabSwitch();
     }
@@ -514,14 +544,6 @@ const PublicAppShell: React.FC<{
 
   const handleJumpToChallenge = (problemId: string) => {
     if (!visibleTabsSet.has('challenges')) return;
-    if (isPreviewLocked) {
-      openAuthPrompt(
-        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
-          tab: t('nav.challenges', 'Challenges'),
-        })
-      );
-      return;
-    }
     setFocusedProblemId('');
     scrollTopForTabSwitch();
     setChallengeProblemFilter(problemId);
@@ -531,14 +553,6 @@ const PublicAppShell: React.FC<{
 
   const handleOpenSource = (sourceId: string) => {
     if (!visibleTabsSet.has('sources')) return;
-    if (isPreviewLocked) {
-      openAuthPrompt(
-        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
-          tab: t('nav.sources', 'Sources'),
-        })
-      );
-      return;
-    }
     setFocusedProblemId('');
     scrollTopForTabSwitch();
     setFocusedSourceId(sourceId);
@@ -548,6 +562,12 @@ const PublicAppShell: React.FC<{
 
   const handleOpenProposal = (prefill: OnlineProposalPrefill | null = null) => {
     if (!isAuthenticated) {
+      const resume: PendingProposalResume = {
+        prefill,
+        returnHash: window.location.hash,
+      };
+      pendingProposalRef.current = resume;
+      savePendingProposal(resume);
       openAuthPrompt(
         t(
           'auth.promptProposal',
@@ -562,14 +582,6 @@ const PublicAppShell: React.FC<{
 
   const handleOpenReviewFor = (problemId: string) => {
     if (!visibleTabsSet.has('governance')) {
-      return;
-    }
-    if (isPreviewLocked) {
-      openAuthPrompt(
-        t('auth.promptTab', 'Please sign in to access "{tab}" and all platform content.', {
-          tab: t('nav.governance', 'Governance'),
-        })
-      );
       return;
     }
     setFocusedProblemId('');
@@ -695,29 +707,25 @@ const PublicAppShell: React.FC<{
               ariaLabel="Primary navigation"
               activeKey={tab}
             >
-              {navItems.map((item) => {
-                const lockedTab = isPreviewLocked && item.id !== 'problems';
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="ed-topbar-link"
-                    aria-current={tab === item.id ? 'page' : undefined}
-                    onClick={() => {
-                      if (item.id === 'problems') {
-                        setProblemFilterMode('all');
-                      }
-                      navigateTab(item.id, item.label);
-                    }}
-                  >
-                    <span>{item.label}</span>
-                    {item.count !== undefined && (
-                      <span className="ed-topbar-link-count">{item.count}</span>
-                    )}
-                    {lockedTab && <LockIcon size={11} className="ed-tab-lock-icon" />}
-                  </button>
-                );
-              })}
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="ed-topbar-link"
+                  aria-current={tab === item.id ? 'page' : undefined}
+                  onClick={() => {
+                    if (item.id === 'problems') {
+                      setProblemFilterMode('all');
+                    }
+                    navigateTab(item.id);
+                  }}
+                >
+                  <span>{item.label}</span>
+                  {item.count !== undefined && (
+                    <span className="ed-topbar-link-count">{item.count}</span>
+                  )}
+                </button>
+              ))}
             </SlidingUnderlineNav>
 
             <div className="ed-topbar-actions">
@@ -871,7 +879,11 @@ const PublicAppShell: React.FC<{
               <button
                 type="button"
                 className="ed-btn is-sm"
-                onClick={() => openAuthPrompt(null, 'login')}
+                onClick={() => {
+                  pendingProposalRef.current = null;
+                  clearPendingProposalStorage();
+                  openAuthPrompt(null, 'login');
+                }}
               >
                 <LogInIcon size={14} />
                 <span>{t('auth.signInRegister', 'Sign In / Register')}</span>
@@ -1003,19 +1015,10 @@ const PublicAppShell: React.FC<{
           {tab === 'problems' && (
             <OpenProblemsTab
               bundle={bundle}
-              selectedId={isPreviewLocked ? '' : focusedProblemId}
+              selectedId={focusedProblemId}
               filterMode={problemFilterMode}
               onFilterModeChange={setProblemFilterMode}
               onSelectProblem={(id) => {
-                if (isPreviewLocked) {
-                  openAuthPrompt(
-                    t(
-                      'auth.promptProblemDetail',
-                      'Please sign in to inspect full Open Problem details and access the complete agenda.'
-                    )
-                  );
-                  return;
-                }
                 setFocusedProblemId(id);
                 syncHash(id ? `problems/${encodeURIComponent(id)}` : 'problems');
               }}
@@ -1024,18 +1027,16 @@ const PublicAppShell: React.FC<{
               onPropose={handleOpenProposal}
               onOpenReview={visibleTabsSet.has('governance') ? handleOpenReviewFor : undefined}
               onNotify={setToast}
-              isPreviewLocked={isPreviewLocked}
               totalProblemsCount={totalOpenProblems}
               totalChallengesCount={totalChallenges}
               totalSourcesCount={totalRefs}
-              onRequireAuth={(reason) => openAuthPrompt(reason ?? null, 'login')}
               suspendDetailModal={drawerOpen}
               onAdminEditProblem={
                 isAdmin ? (pid) => onGoAdmin(`cms/problems/${encodeURIComponent(pid)}`) : undefined
               }
             />
           )}
-          {tab === 'challenges' && !isPreviewLocked && visibleTabsSet.has('challenges') && (
+          {tab === 'challenges' && visibleTabsSet.has('challenges') && (
             <ChallengesTab
               bundle={bundle}
               problemFilter={challengeProblemFilter}
@@ -1051,7 +1052,7 @@ const PublicAppShell: React.FC<{
               }
             />
           )}
-          {tab === 'sources' && !isPreviewLocked && visibleTabsSet.has('sources') && (
+          {tab === 'sources' && visibleTabsSet.has('sources') && (
             <SourcesTab
               bundle={bundle}
               highlightedSourceId={focusedSourceId}
@@ -1062,22 +1063,33 @@ const PublicAppShell: React.FC<{
               }
             />
           )}
-          {tab === 'methods' && !isPreviewLocked && visibleTabsSet.has('methods') && (
+          {tab === 'methods' && visibleTabsSet.has('methods') && (
             <MethodsAuditTab bundle={bundle} onNotify={setToast} />
           )}
-          {tab === 'versions' && !isPreviewLocked && visibleTabsSet.has('versions') && (
+          {tab === 'versions' && visibleTabsSet.has('versions') && (
             <PublicVersionsTab
               bundle={bundle}
               releases={releases}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={(reason) => {
+                pendingProposalRef.current = null;
+                clearPendingProposalStorage();
+                openAuthPrompt(reason, 'login');
+              }}
               onOpenProblem={handleOpenProblem}
             />
           )}
-          {tab === 'governance' && !isPreviewLocked && visibleTabsSet.has('governance') && (
+          {tab === 'governance' && visibleTabsSet.has('governance') && (
             <OnlineGovernanceTab
               bundle={bundle}
               currentUser={currentUser}
               initialTargetId={reviewTargetId}
               onNewProposal={() => handleOpenProposal(null)}
+              onRequireAuth={(reason) => {
+                pendingProposalRef.current = null;
+                clearPendingProposalStorage();
+                openAuthPrompt(reason, 'login');
+              }}
               onOpenProblem={handleOpenProblem}
               onGoAdmin={() => onGoAdmin()}
               onNotify={setToast}
@@ -1105,6 +1117,8 @@ const PublicAppShell: React.FC<{
         promptMessage={authPrompt}
         githubOAuthEnabled={githubOAuthEnabled}
         onClose={() => {
+          pendingProposalRef.current = null;
+          clearPendingProposalStorage();
           setAuthModalOpen(false);
           setAuthPrompt(null);
         }}

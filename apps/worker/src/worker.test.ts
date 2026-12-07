@@ -286,7 +286,7 @@ describe('OPAE Worker API integration', () => {
     return extractCookie(res);
   }
 
-  it('enforces server-side preview gating when unauthenticated and blocks protected endpoints', async () => {
+  it('allows unauthenticated full public browsing while blocking protected endpoints', async () => {
     // Unauthenticated API blocks
     expect(
       (await app.request('https://example.workers.dev/api/internal/crosswalk', {}, env)).status
@@ -322,24 +322,38 @@ describe('OPAE Worker API integration', () => {
         )
       ).status
     ).toBe(401);
+    expect(
+      (
+        await app.request(
+          'https://example.workers.dev/api/public/reviews',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://example.workers.dev',
+            },
+            body: JSON.stringify({ target_id: 'C.F1a', stance: 'support', summary: 'Great problem framing' }),
+          },
+          env
+        )
+      ).status
+    ).toBe(401);
 
-    // Unauthenticated bootstrap returns ONLY 5 preview entries without detail fields
+    // Unauthenticated bootstrap returns the full public agenda dataset while strictly excluding internal fields
     const bootRes = await app.request('https://example.workers.dev/api/public/bootstrap', {}, env);
     expect(bootRes.status).toBe(200);
     const bootText = await bootRes.text();
     expect(bootText).not.toContain('内部中文批注');
-    expect(bootText).not.toContain('Target Alpha');
-    expect(bootText).not.toContain('Baseline justification detail');
-    expect(bootText).not.toContain('C.L1a');
-    expect(bootText).not.toContain('C.I1a');
+    expect(bootText).toContain('Target Alpha');
+    expect(bootText).toContain('Baseline justification detail');
+    expect(bootText).toContain('C.L1a');
+    expect(bootText).toContain('C.I1a');
 
     const boot = JSON.parse(bootText) as PublicBootstrapResponse;
-    expect(boot.access_level).toBe('preview');
-    expect(boot.preview_limit).toBe(5);
-    expect(boot.bundle.open_problems.length).toBe(5);
+    expect(boot.bundle.open_problems.length).toBe(7);
     expect(boot.counts?.open_problems).toBe(7);
-    expect(boot.bundle.open_problems[0].scores).toEqual([]);
-    expect(boot.bundle.specific_challenges.length).toBe(0);
+    expect(boot.bundle.open_problems[0].scores).toEqual([4, 3, 3, 2, 2]);
+    expect(boot.bundle.specific_challenges.length).toBe(1);
     expect(boot.counts?.specific_challenges).toBe(1);
   });
 
@@ -395,7 +409,6 @@ describe('OPAE Worker API integration', () => {
     const bootText = await bootRes.text();
     expect(bootText).not.toContain('内部中文批注');
     const boot = JSON.parse(bootText) as PublicBootstrapResponse;
-    expect(boot.access_level).toBe('full');
     expect(boot.bundle.open_problems.length).toBe(7);
     expect(boot.bundle.open_problems[0].scores).toEqual([4, 3, 3, 2, 2]);
     expect(boot.bundle.specific_challenges.length).toBe(1);
@@ -884,7 +897,7 @@ describe('OPAE Worker API integration', () => {
     );
     expect(createChalRes.status).toBe(201);
 
-    // 5. Update site_settings (disable guest preview & expose methods tab) and site_copy
+    // 5. Update site_settings (expose methods tab) and site_copy
     const settingsRes = await app.request(
       'https://example.workers.dev/api/admin/site-config/site_settings',
       {
@@ -893,8 +906,6 @@ describe('OPAE Worker API integration', () => {
         body: JSON.stringify({
           value: {
             visible_tabs: ['problems', 'challenges', 'sources', 'methods'],
-            guest_preview_enabled: false,
-            guest_preview_limit: 5,
             external_links: {
               research_agenda_url: 'https://example.org/agenda',
               main_site_url: 'https://example.org',
@@ -926,7 +937,7 @@ describe('OPAE Worker API integration', () => {
     );
     expect(copyRes.status).toBe(200);
 
-    // Unauthenticated guest now receives full dataset because guest_preview_enabled = false
+    // Unauthenticated guest receives updated full dataset, tabs, and site_copy
     const guestBootRes = await app.request(
       'https://example.workers.dev/api/public/bootstrap',
       {},
@@ -934,7 +945,6 @@ describe('OPAE Worker API integration', () => {
     );
     expect(guestBootRes.status).toBe(200);
     const guestBoot = (await guestBootRes.json()) as PublicBootstrapResponse;
-    expect(guestBoot.access_level).toBe('full');
     expect(guestBoot.bundle.open_problems.length).toBe(7);
     expect(guestBoot.bundle.site_settings?.visible_tabs).toContain('methods');
     expect(guestBoot.bundle.site_copy?.['hero.title']?.zh).toBe('自定义首页标题');

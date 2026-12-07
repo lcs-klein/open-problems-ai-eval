@@ -188,8 +188,6 @@ export type SiteCopyOverrides = Record<string, SiteCopyEntry>;
 
 export interface SiteSettings {
   visible_tabs: PublicTabId[];
-  guest_preview_enabled: boolean;
-  guest_preview_limit: number;
   external_links: {
     research_agenda_url: string;
     main_site_url: string;

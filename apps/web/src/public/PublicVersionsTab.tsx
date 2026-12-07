@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import type { CategoryCode, PublicBundle, ReleaseRecord } from '@opae/core';
-import { ChevronDownIcon, DownloadIcon, useLocale } from '@opae/ui';
+import { ChevronDownIcon, DownloadIcon, LockIcon, useLocale } from '@opae/ui';
 
 export const PublicVersionsTab: React.FC<{
   bundle: PublicBundle;
   releases: ReleaseRecord[];
+  isAuthenticated: boolean;
+  onRequireAuth: (message: string) => void;
   onOpenProblem: (problemId: string) => void;
-}> = ({ bundle, releases, onOpenProblem }) => {
+}> = ({ bundle, releases, isAuthenticated, onRequireAuth, onOpenProblem }) => {
   const { t, catLabel } = useLocale();
   const [expandedRelease, setExpandedRelease] = useState<string | null>(null);
 
@@ -53,14 +55,32 @@ export const PublicVersionsTab: React.FC<{
                 )}
               </div>
 
-              <a
-                href={`/api/public/releases/${encodeURIComponent(rel.id)}/snapshot`}
-                download={`agenda-snapshot-${rel.id}.json`}
-                className="ed-btn is-sm"
-              >
-                <DownloadIcon size={13} />
-                <span>{t('versions.downloadSnapshot', 'Download Snapshot JSON')}</span>
-              </a>
+              {isAuthenticated ? (
+                <a
+                  href={`/api/public/releases/${encodeURIComponent(rel.id)}/snapshot`}
+                  download={`agenda-snapshot-${rel.id}.json`}
+                  className="ed-btn is-sm"
+                >
+                  <DownloadIcon size={13} />
+                  <span>{t('versions.downloadSnapshot', 'Download Snapshot JSON')}</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className="ed-btn is-sm"
+                  onClick={() =>
+                    onRequireAuth(
+                      t(
+                        'auth.promptSnapshot',
+                        'Please sign in to download full agenda snapshot JSON files.'
+                      )
+                    )
+                  }
+                >
+                  <LockIcon size={12} />
+                  <span>{t('versions.downloadSnapshot', 'Download Snapshot JSON')}</span>
+                </button>
+              )}
             </div>
 
             <div>

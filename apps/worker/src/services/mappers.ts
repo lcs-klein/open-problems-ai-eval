@@ -31,8 +31,6 @@ export const ALL_PUBLIC_TABS: PublicTabId[] = [
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   visible_tabs: ['problems', 'challenges', 'sources'],
-  guest_preview_enabled: true,
-  guest_preview_limit: 5,
   external_links: {
     research_agenda_url: 'https://ai-evaluation.org/research-agenda',
     main_site_url: 'https://ai-evaluation.org/research-agenda',
@@ -90,18 +88,8 @@ export function normalizeSiteSettings(raw: unknown): SiteSettings {
     ? Array.from(new Set(rawTabs))
     : ['problems', ...Array.from(new Set(rawTabs))];
 
-  const rawLimit = Number(obj.guest_preview_limit);
-  const previewLimit = Number.isFinite(rawLimit)
-    ? Math.max(0, Math.min(200, Math.round(rawLimit)))
-    : DEFAULT_SITE_SETTINGS.guest_preview_limit;
-
   return {
     visible_tabs: visibleTabs,
-    guest_preview_enabled:
-      typeof obj.guest_preview_enabled === 'boolean'
-        ? obj.guest_preview_enabled
-        : DEFAULT_SITE_SETTINGS.guest_preview_enabled,
-    guest_preview_limit: previewLimit,
     external_links: {
       research_agenda_url:
         typeof obj.external_links?.research_agenda_url === 'string' &&
@@ -207,51 +195,6 @@ export function mapPublicOpenProblem(row: OpenProblemRow): OpenProblem {
     }),
     terminology_alerts: parseJson(row.terminology_alerts_json, []),
   } as OpenProblem;
-}
-
-/**
- * Maps an open_problems row strictly for UNAUTHENTICATED preview responses.
- * Truncates description and omits full detail fields (scores, lineage text, provenance details, references, research targets).
- */
-export function mapPreviewOpenProblem(row: OpenProblemRow): OpenProblem {
-  const provenance = parseJson<{ author_type?: OpenProblem['provenance']['author_type'] }>(
-    row.provenance_json,
-    {}
-  );
-  const lineage = parseJson<{
-    justification_status?: OpenProblem['lineage']['justification_status'];
-  }>(row.lineage_json, {});
-  const governance = parseJson<{ status?: OpenProblem['governance']['status'] }>(
-    row.governance_json,
-    {}
-  );
-  const rawDesc = (row.description || '').trim();
-  const excerpt = rawDesc.length > 150 ? `${rawDesc.slice(0, 147).trimEnd()}…` : rawDesc;
-
-  return {
-    id: row.id,
-    category: row.category,
-    title: row.title,
-    description: excerpt,
-    scores: [],
-    paper_section_id: row.paper_section_id,
-    manuscript_alignment: row.manuscript_alignment,
-    lineage: {
-      what_changed: '',
-      why_changed: '',
-      justification_status: lineage.justification_status ?? 'documented',
-    },
-    provenance: {
-      author_type: provenance.author_type ?? 'human',
-      proposer_name: '',
-      known_ai_role: '',
-    },
-    governance: {
-      status: governance.status ?? 'screening_recommendation',
-      moderator_signoff: { moderator_name: null, decision_date: null, notes: null },
-    },
-    terminology_alerts: [],
-  };
 }
 
 /**

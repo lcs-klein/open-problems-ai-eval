@@ -398,25 +398,8 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
   },
   {
     id: 'footer',
-    title: 'Guest Gating Banner & Footer',
+    title: 'Footer',
     fields: [
-      {
-        key: 'gating.unlockTitle',
-        label: 'Guest Unlock Title (supports {total})',
-        defaultEn: 'Sign in to unlock all {total} Open Problems & full details',
-      },
-      {
-        key: 'gating.unlockBody',
-        label: 'Guest Unlock Body (supports {shown})',
-        defaultEn:
-          'Guest mode shows only the first {shown} preview entries. Register with email or sign in with GitHub to inspect full problem details, challenges, literature sources, and submit proposals.',
-        multiline: true,
-      },
-      {
-        key: 'gating.unlockCta',
-        label: 'Guest Unlock Button',
-        defaultEn: 'Sign In / Register',
-      },
       {
         key: 'footer.online',
         label: 'Footer Left Text',
@@ -558,13 +541,13 @@ export const SiteCopySettingsTab: React.FC<SiteCopySettingsTabProps> = ({
     <div className="ed-stack" style={{ gap: '20px' }}>
       {error && <div className="ed-notice is-accent">{error}</div>}
 
-      {/* Part 1: Visibility Switches, Guest Gating, External Links & Announcement Banner */}
+      {/* Part 1: Visibility Switches, External Links & Announcement Banner */}
       <form className="ed-panel ed-form" onSubmit={handleSaveSettings}>
         <div className="ed-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
           <div>
             <span className="ed-section-label">Runtime Controls</span>
             <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
-              Navigation Visibility, Guest Preview &amp; Announcement Banner
+              Navigation Visibility, External Links &amp; Announcement Banner
             </h2>
           </div>
           <button type="submit" className="ed-btn is-primary" disabled={savingSettings}>
@@ -611,37 +594,7 @@ export const SiteCopySettingsTab: React.FC<SiteCopySettingsTabProps> = ({
         </div>
 
         <div className="ed-cms-section">
-          <span className="ed-section-label">Guest Preview Gating &amp; External Links</span>
-          <div className="ed-field-row" style={{ alignItems: 'center' }}>
-            <label className="ed-inline ed-small" style={{ gap: '8px', cursor: 'pointer', flex: '1 1 240px' }}>
-              <input
-                type="checkbox"
-                checked={settings.guest_preview_enabled}
-                onChange={(e) =>
-                  setSettings((prev) => ({ ...prev, guest_preview_enabled: e.target.checked }))
-                }
-              />
-              <span>Require sign-in for full catalog (enable guest preview gating)</span>
-            </label>
-            <label className="ed-field" style={{ width: '180px' }}>
-              Guest Preview Limit
-              <input
-                type="number"
-                min={0}
-                max={200}
-                className="ed-input ed-mono"
-                disabled={!settings.guest_preview_enabled}
-                value={settings.guest_preview_limit}
-                onChange={(e) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    guest_preview_limit: Math.max(0, Math.min(200, Number(e.target.value) || 0)),
-                  }))
-                }
-              />
-            </label>
-          </div>
-
+          <span className="ed-section-label">External Links</span>
           <div className="ed-field-row">
             <label className="ed-field" style={{ flex: '1 1 260px' }}>
               Hero &ldquo;Research Agenda&rdquo; External URL
