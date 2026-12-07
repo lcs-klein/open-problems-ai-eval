@@ -9,6 +9,7 @@ import {
   DownloadIcon,
   EditIcon,
   FrontierChart,
+  GuideTopicPills,
   RotateCcwIcon,
   SearchIcon,
   SlidingSubtabs,
@@ -55,38 +56,144 @@ export const SourcesTab: React.FC<{
     });
   }, [bundle.references, highlightedSourceId, onlyTable2, query, problemsByRef]);
 
-  const table2Count = bundle.references.filter((r) => r.table2).length;
+  const sourceStats = useMemo(() => {
+    const total = bundle.references.length;
+    const table2 = bundle.references.filter((r) => r.table2).length;
+    const bibOnly = total - table2;
+    const linked = bundle.references.filter((r) => (problemsByRef[r.id]?.length ?? 0) > 0).length;
+    const table2Unlinked = bundle.references.filter(
+      (r) => r.table2 && (problemsByRef[r.id]?.length ?? 0) === 0
+    ).length;
+    const challengeSourceSet = new Set<string>();
+    for (const c of bundle.specific_challenges) {
+      for (const ev of c.evidence ?? []) {
+        if (ev.source_id) challengeSourceSet.add(ev.source_id);
+      }
+    }
+    return {
+      total,
+      table2,
+      bibOnly,
+      linked,
+      table2Unlinked,
+      challengeSources: challengeSourceSet.size,
+      problems: bundle.open_problems.length,
+      challenges: bundle.specific_challenges.length,
+    };
+  }, [bundle.references, bundle.open_problems.length, bundle.specific_challenges, problemsByRef]);
 
   return (
     <div className="ed-stack">
       <CollapsibleGuideStrip
-        lead={t('sources.noticeLead', 'Literature & initiatives catalog:')}
+        lead={t('sources.noticeLead', 'Evidence & agenda catalog:')}
         summary={t(
           'sources.scopeNote',
-          '{count} references cited across the manuscript alongside {table2} core and adjacent programmes from Table 2.',
+          '{count} public sources ({linked} linked to Section 4 Open Problems and {table2} Table 2 agenda-setting programmes & papers).',
           {
-            count: bundle.references.length,
-            table2: table2Count,
+            count: sourceStats.total,
+            linked: sourceStats.linked,
+            table2: sourceStats.table2,
           }
         )}
         openLabel={t('guide.detailsOpen', 'Source & selection details')}
         closeLabel={t('guide.detailsClose', 'Hide details')}
       >
-        <div className="ed-stack" style={{ gap: '6px' }}>
-          <span className="ed-section-label">
-            {t('sources.provenanceTitle', 'Traceability & Provenance')}
-          </span>
-          <p className="ed-guide-text ed-preline">
-            {t(
-              'sources.provenanceBody',
-              'This catalog consolidates {count} public sources that ground the agenda: over 450 academic papers, technical reports, and policy documents cited across Section 4 of the companion paper, together with {table2} forward-looking core and adjacent sources compiled in Table 2 (including international evaluation programmes, funding calls, workshops, coalitions, and benchmark-methodology reviews). Use the Table 2 Initiatives & Papers filter below to inspect those {table2} agenda-setting sources directly, or click any linked problem badge to trace how each reference informs specific Open Problems.',
-              {
-                count: bundle.references.length,
-                table2: table2Count,
-              }
-            )}
-          </p>
-        </div>
+        <GuideTopicPills
+          eyebrow={t('sources.provenanceTitle', 'Sources · Traceability & Role')}
+          closeLabel={t('common.close', 'Close')}
+          prevLabel={t('problems.prevProblem', 'Previous')}
+          nextLabel={t('problems.nextProblem', 'Next')}
+          topics={[
+            {
+              id: 'scope',
+              label: t('sources.scopePillTitle', 'What is in the {count} sources?', {
+                count: sourceStats.total,
+              }),
+              content: (
+                <>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'sources.scopePillBody',
+                      'This catalog brings together {count} public sources organized into two complementary layers: {bibOnly} papers, technical reports, and policy documents cited across Section 4 of the companion paper, plus {table2} forward-looking core and adjacent sources compiled in Table 2 (spanning international evaluation programmes, funding calls, workshops, coalitions, frameworks, and overview papers).',
+                      {
+                        count: sourceStats.total,
+                        bibOnly: sourceStats.bibOnly,
+                        table2: sourceStats.table2,
+                      }
+                    )}
+                  </p>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'sources.scopePillUsage',
+                      'How to navigate: Search by source ID (e.g., S001), author/title, or Open Problem ID; switch to the Table 2 Initiatives & Papers filter to inspect the {table2} agenda-setting sources directly; or click any problem badge on the right to jump straight to the Open Problem it informs.',
+                      {
+                        table2: sourceStats.table2,
+                      }
+                    )}
+                  </p>
+                </>
+              ),
+            },
+            {
+              id: 'table2',
+              label: t('sources.table2PillTitle', 'Role of Table 2 ({table2} agenda sources)', {
+                table2: sourceStats.table2,
+              }),
+              content: (
+                <>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'sources.table2PillBody',
+                      'Table 2 served as an external agenda-calibration benchmark during problem selection. After academic directors drafted an initial set of Open Problems across 7 meta-research categories, they cross-checked the list against these {table2} forward-looking agendas, funding initiatives, and evaluation programmes—which include our own International Programme on AI Evaluation (S001) alongside initiatives such as UK AISI, Ada Lovelace Institute, and Schmidt Sciences—to identify blind spots before co-author iteration reached the {problems} problems in Section 4.',
+                      {
+                        table2: sourceStats.table2,
+                        problems: sourceStats.problems,
+                      }
+                    )}
+                  </p>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'sources.table2PillUnlinked',
+                      'Why {table2Unlinked} Table 2 entries show “Agenda cross-check (Table 2)”: Those {table2Unlinked} entries are macro-level programmes, calls, or initiatives that informed the overall scope of the agenda rather than being cited inside a single Section 4 subsection; they are retained here for full provenance and future bottom-up challenge extraction.',
+                      {
+                        table2Unlinked: sourceStats.table2Unlinked,
+                      }
+                    )}
+                  </p>
+                </>
+              ),
+            },
+            {
+              id: 'bottom-up',
+              label: t(
+                'sources.bottomUpPillTitle',
+                'Traceability & future bottom-up challenges'
+              ),
+              content: (
+                <>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'sources.bottomUpPillTrace',
+                      'Bidirectional evidence traceability: {linked} of the {count} sources are directly linked to specific Section 4 Open Problems, enabling readers to trace any problem back to its literature and any source forward to the problems it informs. Separately, {challengeSources} of these sources also appear as citation links in the current {challenges} unvalidated launch-test challenges.',
+                      {
+                        linked: sourceStats.linked,
+                        count: sourceStats.total,
+                        challengeSources: sourceStats.challengeSources,
+                        challenges: sourceStats.challenges,
+                      }
+                    )}
+                  </p>
+                  <p className="ed-guide-text ed-preline">
+                    {t(
+                      'sources.bottomUpPillFuture',
+                      'Living input pool for bottom-up proposals: Beyond acting as a static paper bibliography, this catalog is designed to anchor future community proposals. Researchers can draw fully bottom-up from the broader literature or from Table 2 sources (including our Programme) to propose new specific challenges, attach supporting evidence, or suggest additional literature for human editorial review.'
+                    )}
+                  </p>
+                </>
+              ),
+            },
+          ]}
+        />
       </CollapsibleGuideStrip>
 
       <div className="ed-toolbar" style={{ marginBottom: 0 }}>
@@ -126,7 +233,9 @@ export const SourcesTab: React.FC<{
               aria-pressed={onlyTable2}
               onClick={() => setOnlyTable2(true)}
             >
-              {t('sources.table2Core', 'Table 2 Initiatives & Papers ({count})', { count: table2Count })}
+              {t('sources.table2Core', 'Table 2 Initiatives & Papers ({count})', {
+                count: sourceStats.table2,
+              })}
             </button>
           </div>
         </div>
@@ -225,6 +334,10 @@ export const SourcesTab: React.FC<{
                           </button>
                         ))}
                       </div>
+                    ) : ref.table2 ? (
+                      <span className="ed-faint ed-small">
+                        {t('sources.table2AgendaRole', 'Agenda cross-check (Table 2)')}
+                      </span>
                     ) : (
                       <span className="ed-faint ed-small">—</span>
                     )}

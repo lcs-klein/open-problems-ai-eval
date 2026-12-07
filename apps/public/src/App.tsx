@@ -191,7 +191,7 @@ const OfflineAppShell: React.FC = () => {
       title: t('heading.sources.title', 'Literature Sources'),
       subtitle: t(
         'heading.sources.subtitle',
-        'References cited in the paper alongside Table 2 programmes and initiatives, with reverse links to Open Problems.'
+        'Evidence backbone for the paper, Table 2 agenda-setting initiatives, and an open input pool for future bottom-up challenge proposals.'
       ),
     },
     methods: {

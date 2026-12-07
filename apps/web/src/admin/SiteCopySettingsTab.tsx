@@ -276,32 +276,87 @@ const COPY_GROUPS: Array<{ id: string; title: string; fields: CopyFieldSpec[] }>
         key: 'heading.sources.subtitle',
         label: 'Sources Subtitle',
         defaultEn:
-          'References cited in the paper alongside Table 2 programmes and initiatives, with reverse links to Open Problems.',
+          'Evidence backbone for the paper, Table 2 agenda-setting initiatives, and an open input pool for future bottom-up challenge proposals.',
         multiline: true,
       },
       {
         key: 'sources.noticeLead',
         label: 'Sources Notice Lead',
-        defaultEn: 'Literature & initiatives catalog:',
+        defaultEn: 'Evidence & agenda catalog:',
       },
       {
         key: 'sources.scopeNote',
-        label: 'Sources Summary Line (supports {count}, {table2})',
+        label: 'Sources Summary Line (supports {count}, {linked}, {table2})',
         defaultEn:
-          '{count} references cited across the manuscript alongside {table2} core and adjacent programmes from Table 2.',
+          '{count} public sources ({linked} linked to Section 4 Open Problems and {table2} Table 2 agenda-setting programmes & papers).',
         multiline: true,
       },
       {
         key: 'sources.provenanceTitle',
-        label: 'Sources Provenance Heading',
-        defaultEn: 'Traceability & Provenance',
+        label: 'Sources Guide Modal Eyebrow',
+        defaultEn: 'Sources · Traceability & Role',
       },
       {
-        key: 'sources.provenanceBody',
-        label: 'Sources Provenance Paragraph (supports {count}, {table2})',
+        key: 'sources.scopePillTitle',
+        label: 'Sources Pill 1 Label: Scope (supports {count})',
+        defaultEn: 'What is in the {count} sources?',
+      },
+      {
+        key: 'sources.scopePillBody',
+        label: 'Sources Pill 1 Paragraph 1 (supports {count}, {bibOnly}, {table2})',
         defaultEn:
-          'This catalog consolidates {count} public sources that ground the agenda: over 450 academic papers, technical reports, and policy documents cited across Section 4 of the companion paper, together with {table2} forward-looking core and adjacent sources compiled in Table 2 (including international evaluation programmes, funding calls, workshops, coalitions, and benchmark-methodology reviews). Use the Table 2 Initiatives & Papers filter below to inspect those {table2} agenda-setting sources directly, or click any linked problem badge to trace how each reference informs specific Open Problems.',
+          'This catalog brings together {count} public sources organized into two complementary layers: {bibOnly} papers, technical reports, and policy documents cited across Section 4 of the companion paper, plus {table2} forward-looking core and adjacent sources compiled in Table 2 (spanning international evaluation programmes, funding calls, workshops, coalitions, frameworks, and overview papers).',
         multiline: true,
+      },
+      {
+        key: 'sources.scopePillUsage',
+        label: 'Sources Pill 1 Paragraph 2: Navigation (supports {table2})',
+        defaultEn:
+          'How to navigate: Search by source ID (e.g., S001), author/title, or Open Problem ID; switch to the Table 2 Initiatives & Papers filter to inspect the {table2} agenda-setting sources directly; or click any problem badge on the right to jump straight to the Open Problem it informs.',
+        multiline: true,
+      },
+      {
+        key: 'sources.table2PillTitle',
+        label: 'Sources Pill 2 Label: Role of Table 2 (supports {table2})',
+        defaultEn: 'Role of Table 2 ({table2} agenda sources)',
+      },
+      {
+        key: 'sources.table2PillBody',
+        label: 'Sources Pill 2 Paragraph 1 (supports {table2}, {problems})',
+        defaultEn:
+          'Table 2 served as an external agenda-calibration benchmark during problem selection. After academic directors drafted an initial set of Open Problems across 7 meta-research categories, they cross-checked the list against these {table2} forward-looking agendas, funding initiatives, and evaluation programmes—which include our own International Programme on AI Evaluation (S001) alongside initiatives such as UK AISI, Ada Lovelace Institute, and Schmidt Sciences—to identify blind spots before co-author iteration reached the {problems} problems in Section 4.',
+        multiline: true,
+      },
+      {
+        key: 'sources.table2PillUnlinked',
+        label: 'Sources Pill 2 Paragraph 2: Unlinked Table 2 Rows (supports {table2Unlinked})',
+        defaultEn:
+          'Why {table2Unlinked} Table 2 entries show “Agenda cross-check (Table 2)”: Those {table2Unlinked} entries are macro-level programmes, calls, or initiatives that informed the overall scope of the agenda rather than being cited inside a single Section 4 subsection; they are retained here for full provenance and future bottom-up challenge extraction.',
+        multiline: true,
+      },
+      {
+        key: 'sources.bottomUpPillTitle',
+        label: 'Sources Pill 3 Label: Traceability & Future Pool',
+        defaultEn: 'Traceability & future bottom-up challenges',
+      },
+      {
+        key: 'sources.bottomUpPillTrace',
+        label: 'Sources Pill 3 Paragraph 1 (supports {linked}, {count}, {challengeSources}, {challenges})',
+        defaultEn:
+          'Bidirectional evidence traceability: {linked} of the {count} sources are directly linked to specific Section 4 Open Problems, enabling readers to trace any problem back to its literature and any source forward to the problems it informs. Separately, {challengeSources} of these sources also appear as citation links in the current {challenges} unvalidated launch-test challenges.',
+        multiline: true,
+      },
+      {
+        key: 'sources.bottomUpPillFuture',
+        label: 'Sources Pill 3 Paragraph 2: Future Bottom-Up Pool',
+        defaultEn:
+          'Living input pool for bottom-up proposals: Beyond acting as a static paper bibliography, this catalog is designed to anchor future community proposals. Researchers can draw fully bottom-up from the broader literature or from Table 2 sources (including our Programme) to propose new specific challenges, attach supporting evidence, or suggest additional literature for human editorial review.',
+        multiline: true,
+      },
+      {
+        key: 'sources.table2AgendaRole',
+        label: 'Sources Table 2 Unlinked Cell Label',
+        defaultEn: 'Agenda cross-check (Table 2)',
       },
       {
         key: 'heading.methods.title',
