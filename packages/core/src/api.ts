@@ -193,8 +193,8 @@ export interface PublishProposalRequest {
   challenge_milestone?: string;
   challenge_owner?: string;
   challenge_status?: string;
-  /** Mandatory moderator decision record */
-  rationale: string;
+  /** Optional moderator decision rationale (falls back server-side when omitted) */
+  rationale?: string;
   minority_dissent?: string;
   review_notes?: string;
   allow_cjk?: boolean;

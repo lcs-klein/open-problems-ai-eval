@@ -28,6 +28,9 @@ export type ReviewDecisionChoice =
   | 'deferred'
   | 'rejected';
 
+/** Temporarily hide public governance rationale & minority dissent inputs in the publish panel. */
+const SHOW_PUBLIC_GOVERNANCE_FIELDS = false;
+
 function getProposalTypeDisplay(type: ProposalType): string {
   switch (type) {
     case 'revise':
@@ -222,7 +225,7 @@ export const ProposalReviewModal: React.FC<{
   const feedbackValid = !isFeedbackRequired || feedbackNotes.trim().length >= 5;
   const publishValid =
     decision !== 'publish' ||
-    (pubRationale.trim().length >= 5 &&
+    ((!SHOW_PUBLIC_GOVERNANCE_FIELDS || pubRationale.trim().length >= 5) &&
       (proposal.proposal_type === 'retire' || pubTitle.trim().length > 0) &&
       (!['add', 'merge'].includes(proposal.proposal_type) || pubNewId.trim().length > 0));
 
@@ -295,7 +298,9 @@ export const ProposalReviewModal: React.FC<{
       case 'approved_manual':
         return 'Optional note included in the submitter’s approval inbox notification (leave blank for standard notice)...';
       case 'publish':
-        return 'Optional note sent to the submitter’s inbox (leave blank to include the Public Governance Rationale below)...';
+        return SHOW_PUBLIC_GOVERNANCE_FIELDS
+          ? 'Optional note sent to the submitter’s inbox (leave blank to include the Public Governance Rationale below)...'
+          : 'Optional note included in the submitter’s approval inbox notification (leave blank for standard notice)...';
       default:
         return 'Write modification suggestions or review feedback to send to the submitter after making a decision...';
     }
@@ -335,8 +340,12 @@ export const ProposalReviewModal: React.FC<{
           new_id: pubNewId.trim() || undefined,
           challenge_owner: pubChallengeOwner.trim() || undefined,
           challenge_milestone: pubChallengeMilestone.trim() || undefined,
-          rationale: pubRationale.trim(),
-          minority_dissent: pubDissent.trim() || undefined,
+          ...(SHOW_PUBLIC_GOVERNANCE_FIELDS
+            ? {
+                rationale: pubRationale.trim(),
+                minority_dissent: pubDissent.trim() || undefined,
+              }
+            : {}),
           review_notes: feedbackNotes.trim() || undefined,
           allow_cjk: pubAllowCjk,
         });
@@ -804,29 +813,33 @@ export const ProposalReviewModal: React.FC<{
                   </>
                 )}
 
-                <label className="ed-field">
-                  <div className="ed-between" style={{ flexWrap: 'wrap', gap: '6px' }}>
-                    <span>Public Governance Rationale (required, ≥ 5 chars)</span>
-                    <span className="ed-tag is-ink">Published Publicly</span>
-                  </div>
-                  <textarea
-                    className="ed-textarea"
-                    value={pubRationale}
-                    onChange={(e) => setPubRationale(e.target.value)}
-                    placeholder="Public editorial rationale recorded on the Governance ledger..."
-                    required
-                  />
-                </label>
+                {SHOW_PUBLIC_GOVERNANCE_FIELDS && (
+                  <>
+                    <label className="ed-field">
+                      <div className="ed-between" style={{ flexWrap: 'wrap', gap: '6px' }}>
+                        <span>Public Governance Rationale (required, ≥ 5 chars)</span>
+                        <span className="ed-tag is-ink">Published Publicly</span>
+                      </div>
+                      <textarea
+                        className="ed-textarea"
+                        value={pubRationale}
+                        onChange={(e) => setPubRationale(e.target.value)}
+                        placeholder="Public editorial rationale recorded on the Governance ledger..."
+                        required
+                      />
+                    </label>
 
-                <label className="ed-field">
-                  Minority Dissent (optional, preserved on public record)
-                  <input
-                    type="text"
-                    className="ed-input"
-                    value={pubDissent}
-                    onChange={(e) => setPubDissent(e.target.value)}
-                  />
-                </label>
+                    <label className="ed-field">
+                      Minority Dissent (optional, preserved on public record)
+                      <input
+                        type="text"
+                        className="ed-input"
+                        value={pubDissent}
+                        onChange={(e) => setPubDissent(e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
 
                 {pubNeedsCjkConfirm && (
                   <label className="ed-check-row">

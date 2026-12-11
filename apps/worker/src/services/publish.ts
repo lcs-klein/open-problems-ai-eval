@@ -73,10 +73,14 @@ export async function publishProposalTransaction(
     );
   }
 
-  const rationale = (input.rationale || '').trim();
-  if (rationale.length < 5) {
-    throw new PublishError('Decision rationale (>= 5 chars) is required to publish.', 400);
+  const explicitRationale = (input.rationale || '').trim();
+  if (explicitRationale.length > 0 && explicitRationale.length < 5) {
+    throw new PublishError('Decision rationale (>= 5 chars) is required when provided.', 400);
   }
+  const rationale =
+    explicitRationale ||
+    (proposal.why_changed || '').trim() ||
+    'Approved and published by editorial review.';
 
   const now = new Date().toISOString();
   const decisionDate = now.slice(0, 10);
@@ -527,7 +531,7 @@ export async function publishProposalTransaction(
         actor.id,
         actor.display_name,
         now,
-        (input.review_notes || rationale).trim(),
+        (input.review_notes || explicitRationale).trim() || null,
         decisionId,
         proposal.id
       ),
@@ -574,15 +578,17 @@ export async function publishProposalTransaction(
           input.description.trim() !== proposal.proposed_description.trim()
       );
     const wasModifiedByEditor = titleEdited || descEdited;
-    const notesText = (input.review_notes || rationale).trim();
+    const notesText = (input.review_notes || explicitRationale).trim();
     const subjectLabel = proposal.proposed_title || proposal.target_problem_ids.join(', ') || proposal.id;
     const bodyParts = [
       wasModifiedByEditor
         ? `Your proposal (${proposal.id}: "${subjectLabel}") has been approved and published with editorial refinements.`
         : `Your proposal (${proposal.id}: "${subjectLabel}") has been approved and published live.`,
       `Affected entries: ${affectedIds.join(', ') || decisionTargetId || proposal.id}.`,
-      `Moderator notes: ${notesText}`,
     ];
+    if (notesText) {
+      bodyParts.push(`Moderator notes: ${notesText}`);
+    }
 
     statements.push(
       buildNotificationInsert(db, {

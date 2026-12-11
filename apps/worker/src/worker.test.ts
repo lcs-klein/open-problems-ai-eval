@@ -1783,4 +1783,85 @@ describe('OPAE Worker API integration', () => {
     expect(pubProp).toBeDefined();
     expect(pubProp?.submitter_account).toBeUndefined();
   });
+
+  it('allows publishing an add proposal with empty why_changed and omitted rationale/dissent', async () => {
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
+
+    const submitRes = await app.request(
+      'https://example.workers.dev/api/public/proposals',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: userCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          proposal_type: 'add',
+          target_problem_ids: [],
+          category: 'T',
+          proposed_title: 'New Testing Open Problem Without Why',
+          proposed_description: 'Concrete open problem description for evaluation testing.',
+          what_changed: '',
+          why_changed: '',
+          is_original_synthesis: true,
+          source_url: '',
+          source_verification: '',
+          used_ai_assistance: false,
+          ai_disclosure_details: '',
+          human_verification_steps: '',
+          coi_statement: 'None declared',
+          proposer_name: 'Dr. Community',
+          turnstile_token: 'dev-turnstile-bypass',
+        }),
+      },
+      env
+    );
+    expect(submitRes.status).toBe(201);
+    const { id: addPropId } = (await submitRes.json()) as { id: string };
+
+    const pubRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${addPropId}/publish`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          new_id: 'H.T99',
+          title: 'New Testing Open Problem Without Why',
+          description: 'Concrete open problem description for evaluation testing.',
+          category: 'T',
+        }),
+      },
+      env
+    );
+    expect(pubRes.status).toBe(200);
+
+    // Decision rationale falls back cleanly without polluting review_notes or inbox notification
+    const histRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${addPropId}/history`,
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(histRes.status).toBe(200);
+    const hist = (await histRes.json()) as ProposalHistoryResponse;
+    expect(hist.proposal.moderation_status).toBe('approved');
+    expect(hist.proposal.review_notes).toBeNull();
+    expect(hist.decisions[0]?.rationale).toBe('Approved and published by editorial review.');
+
+    const notifRes = await app.request(
+      'https://example.workers.dev/api/notifications',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(notifRes.status).toBe(200);
+    const notifPayload = (await notifRes.json()) as NotificationsResponse;
+    const notif = notifPayload.notifications.find((n) => n.proposal_id === addPropId);
+    expect(notif?.body).toContain('approved and published live');
+    expect(notif?.body).not.toContain('Moderator notes:');
+  });
 });
