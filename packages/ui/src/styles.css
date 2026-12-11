@@ -3507,7 +3507,9 @@ button.ed-tag.is-ink:hover {
   .ed-hero-compact-anim,
   .ed-modal-backdrop,
   .ed-modal-card,
-  .ed-inspector-content {
+  .ed-inspector-content,
+  .ed-thankyou-card,
+  .ed-thankyou-badge {
     animation-duration: 1ms !important;
   }
 }
@@ -3886,6 +3888,167 @@ button.ed-tag.is-ink:hover {
   border-radius: 10px;
   border: 1px solid var(--ed-border-strong);
   background: var(--ed-surface);
+}
+
+/* Proposal Submission Thank-You Card */
+.ed-modal-card.is-thankyou {
+  width: min(520px, 100%);
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ed-thankyou-card {
+  position: relative;
+  padding: 38px 32px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  animation: ed-thankyou-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ed-thankyou-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.ed-thankyou-badge {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--ed-sage-soft);
+  border: 1px solid var(--ed-sage-border);
+  box-shadow: 0 0 0 6px rgba(164, 193, 173, 0.18);
+  color: var(--ed-add);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+  animation: ed-thankyou-badge-pop 380ms cubic-bezier(0.22, 1.25, 0.36, 1) 40ms both;
+}
+
+.ed-thankyou-title {
+  font-family: var(--ed-font-serif);
+  font-size: clamp(1.25rem, 2.2vw, 1.48rem);
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--ed-ink);
+  max-width: 440px;
+  word-break: break-word;
+}
+
+.ed-thankyou-body {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ed-ink-muted);
+  max-width: 420px;
+}
+
+.ed-thankyou-steps {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  margin-top: 4px;
+  background: var(--ed-surface);
+  border: 1px solid var(--ed-border);
+  border-radius: var(--ed-radius-panel);
+}
+
+.ed-thankyou-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ed-ink-muted);
+  white-space: nowrap;
+}
+
+.ed-thankyou-step.is-done {
+  color: var(--ed-add);
+  font-weight: 600;
+}
+
+.ed-thankyou-step.is-current {
+  color: var(--ed-ink);
+  font-weight: 600;
+}
+
+.ed-thankyou-step-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ed-border-strong);
+  background: var(--ed-white);
+  flex-shrink: 0;
+}
+
+.ed-thankyou-step-dot.is-done {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  background: var(--ed-add);
+  color: var(--ed-white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ed-thankyou-step-dot.is-current {
+  border: 0;
+  background: var(--ed-accent);
+  box-shadow: 0 0 0 3px var(--ed-accent-soft);
+}
+
+.ed-thankyou-step-arrow {
+  color: var(--ed-border-strong);
+  flex-shrink: 0;
+}
+
+.ed-thankyou-actions {
+  margin-top: 6px;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.ed-thankyou-done-btn {
+  min-width: 152px;
+  padding: 9px 28px;
+  font-size: 14px;
+}
+
+@keyframes ed-thankyou-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ed-thankyou-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (max-width: 540px) {
+  .ed-thankyou-card {
+    padding: 30px 20px 24px;
+  }
 }
 
 

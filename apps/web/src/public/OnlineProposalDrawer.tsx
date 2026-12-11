@@ -7,10 +7,9 @@ import {
   type PublicBundle,
 } from '@opae/core';
 import {
+  CheckIcon,
   ChevronDownIcon,
-  CopyButton,
-  DownloadIcon,
-  MailIcon,
+  ChevronRightIcon,
   RotateCcwIcon,
   SearchIcon,
   TerminologyAlertsPanel,
@@ -67,7 +66,7 @@ export const OnlineProposalDrawer: React.FC<{
   onClose: () => void;
   onViewInInbox?: () => void;
   onNotify: (message: string) => void;
-}> = ({ open, bundle, prefill, defaultAuthorName, onClose, onViewInInbox, onNotify }) => {
+}> = ({ open, bundle, prefill, defaultAuthorName, onClose, onNotify }) => {
   const { t, catLabel } = useLocale();
   const [draft, setDraft] = useState<ProposalDraft>(() => {
     try {
@@ -85,12 +84,15 @@ export const OnlineProposalDrawer: React.FC<{
   const [turnstileNonce, setTurnstileNonce] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<{ id: string; json: string } | null>(null);
+  const [thankYouState, setThankYouState] = useState<{
+    proposerName: string;
+    isChallenge: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setSubmitError(null);
-    setReceipt(null);
+    setThankYouState(null);
     setAttemptedSubmit(false);
     setTouched({});
     setPickerQuery('');
@@ -277,17 +279,19 @@ export const OnlineProposalDrawer: React.FC<{
 
     setSubmitting(true);
     try {
+      const submittedName = normalizedDraft.proposer_name.trim();
+      const isChallengeSubmission =
+        normalizedDraft.proposal_type === 'challenge' ||
+        normalizedDraft.proposal_type === 'challenge_update';
       const { id: _ignoreId, created_at: _ignoreCreated, ...payload } = normalizedDraft;
-      const res = await publicApi.submitProposal({
+      await publicApi.submitProposal({
         ...payload,
         turnstile_token: turnstileToken,
       });
-      const backupJson = JSON.stringify(
-        { ...normalizedDraft, id: res.id, created_at: res.created_at, moderation_status: 'pending' },
-        null,
-        2
-      );
-      setReceipt({ id: res.id, json: backupJson });
+      setThankYouState({
+        proposerName: submittedName,
+        isChallenge: isChallengeSubmission,
+      });
       setDraft((prev) => ({
         ...EMPTY_DRAFT,
         proposer_name: prev.proposer_name,
@@ -295,7 +299,6 @@ export const OnlineProposalDrawer: React.FC<{
       }));
       setTouched({});
       setAttemptedSubmit(false);
-      onNotify(`Proposal ${res.id} submitted for editorial review.`);
     } catch (err) {
       setSubmitError(
         err instanceof ApiError
@@ -308,17 +311,6 @@ export const OnlineProposalDrawer: React.FC<{
     }
   };
 
-  const handleDownloadBackup = () => {
-    if (!receipt) return;
-    const blob = new Blob([receipt.json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${receipt.id}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const handleResetDraft = () => {
     setDraft({
       ...EMPTY_DRAFT,
@@ -327,7 +319,7 @@ export const OnlineProposalDrawer: React.FC<{
     setTouched({});
     setAttemptedSubmit(false);
     setSubmitError(null);
-    setReceipt(null);
+    setThankYouState(null);
     setAdvancedOpen(false);
     onNotify(t('drawer.draftClearedToast', 'Proposal draft cleared.'));
   };
@@ -340,90 +332,143 @@ export const OnlineProposalDrawer: React.FC<{
     ? t('drawer.claimTitle', 'Claim or Update Challenge')
     : t('drawer.onlineTitle', 'Submit Community Proposal');
 
+  const thankYouDisplayName = thankYouState?.proposerName
+    ? thankYouState.proposerName.length > 42
+      ? `${thankYouState.proposerName.slice(0, 41)}…`
+      : thankYouState.proposerName
+    : '';
+
   return (
     <div className={`ed-modal-backdrop ${isClosing ? 'is-closing' : ''}`} onClick={onClose}>
       <section
-        className={`ed-modal-card ${isClosing ? 'is-closing' : ''}`}
+        className={`ed-modal-card ${thankYouState ? 'is-thankyou' : ''} ${isClosing ? 'is-closing' : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label={modalHeading}
+        aria-label={thankYouState ? undefined : modalHeading}
+        aria-labelledby={thankYouState ? 'proposal-thankyou-title' : undefined}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="ed-drawer-head">
-          <div>
-            <span className="ed-section-label">
-              {prefill?.contextLabel || t('drawer.eyebrow', 'Community Proposal')}
-            </span>
-            <h2 className="ed-panel-title" style={{ marginTop: '4px' }}>
-              {modalHeading}
-            </h2>
-          </div>
-          <div className="ed-inline">
+        {thankYouState ? (
+          <div className="ed-thankyou-card">
             <button
               type="button"
-              className="ed-btn is-ghost is-sm"
-              onClick={handleResetDraft}
-              title={t('common.clear', 'Reset draft')}
-            >
-              <RotateCcwIcon size={13} />
-              <span>{t('common.clear', 'Clear')}</span>
-            </button>
-            <button
-              type="button"
-              className="ed-btn is-ghost is-sm"
+              className="ed-btn is-ghost is-sm ed-thankyou-close"
               onClick={onClose}
               aria-label={t('common.close', 'Close proposal drawer')}
             >
               <XIcon size={16} />
             </button>
-          </div>
-        </div>
 
-        <form id="online-proposal-form" className="ed-drawer-body" onSubmit={handleSubmit} noValidate>
-          {prefill?.feedbackNote && (
-            <div className="ed-notice is-accent" style={{ whiteSpace: 'pre-wrap', alignItems: 'flex-start' }}>
-              <span>{prefill.feedbackNote}</span>
+            <div className="ed-thankyou-badge" aria-hidden="true">
+              <svg
+                width="30"
+                height="30"
+                viewBox="0 0 28 28"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M6.5 15.2 11.4 20 20.8 10"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M21.5 3.5 22.3 5.7 24.5 6.5 22.3 7.3 21.5 9.5 20.7 7.3 18.5 6.5 20.7 5.7Z"
+                  fill="currentColor"
+                />
+              </svg>
             </div>
-          )}
 
-          {receipt && (
-            <div className="ed-panel-soft ed-stack" style={{ gap: '10px', borderColor: 'var(--ed-add)' }}>
-              <div className="ed-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                <strong className="ed-small" style={{ color: 'var(--ed-add)' }}>
-                  {t('drawer.receiptTitle', 'Proposal Submitted · Tracking ID ')}
-                  <span className="ed-mono">{receipt.id}</span>
-                </strong>
-                <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
-                  {onViewInInbox && (
-                    <button
-                      type="button"
-                      className="ed-btn is-primary is-sm"
-                      onClick={() => onViewInInbox()}
-                    >
-                      <MailIcon size={13} />
-                      <span>{t('drawer.viewInInbox', 'View in Inbox')}</span>
-                    </button>
+            <h2 id="proposal-thankyou-title" className="ed-thankyou-title">
+              {thankYouDisplayName
+                ? t('drawer.thankyou.titleNamed', 'Thank you for your contribution, {name}! 🎉', {
+                    name: thankYouDisplayName,
+                  })
+                : t('drawer.thankyou.title', 'Thank you for your contribution! 🎉')}
+            </h2>
+
+            <p className="ed-thankyou-body">
+              {thankYouState.isChallenge
+                ? t(
+                    'drawer.thankyou.bodyChallenge',
+                    'Your challenge update has been received and queued for human editorial review. Review updates will be delivered directly to your inbox.'
+                  )
+                : t(
+                    'drawer.thankyou.bodyProposal',
+                    'Your proposal has been received and queued for human editorial review. Review updates will be delivered directly to your inbox.'
                   )}
-                  <CopyButton
-                    text={receipt.id}
-                    label={t('drawer.copyId', 'Copy ID')}
-                    copiedLabel={t('common.copied', 'Copied')}
-                    className="ed-btn is-sm"
-                  />
-                  <button type="button" className="ed-btn is-sm" onClick={handleDownloadBackup}>
-                    <DownloadIcon size={13} />
-                    <span>{t('drawer.jsonBackup', 'JSON Backup')}</span>
-                  </button>
-                </div>
-              </div>
-              <p className="ed-small ed-muted">
-                {t(
-                  'drawer.receiptBody',
-                  'Your submission is in the editorial review queue and will appear on the site once approved by a human editor.'
-                )}
-              </p>
+            </p>
+
+            <div className="ed-thankyou-steps" role="list">
+              <span className="ed-thankyou-step is-done" role="listitem">
+                <span className="ed-thankyou-step-dot is-done" aria-hidden="true">
+                  <CheckIcon size={10} />
+                </span>
+                <span>{t('drawer.thankyou.stepReceived', 'Received')}</span>
+              </span>
+              <ChevronRightIcon size={12} className="ed-thankyou-step-arrow" />
+              <span className="ed-thankyou-step is-current" role="listitem">
+                <span className="ed-thankyou-step-dot is-current" aria-hidden="true" />
+                <span>{t('drawer.thankyou.stepReview', 'Editorial Review')}</span>
+              </span>
+              <ChevronRightIcon size={12} className="ed-thankyou-step-arrow" />
+              <span className="ed-thankyou-step" role="listitem">
+                <span className="ed-thankyou-step-dot" aria-hidden="true" />
+                <span>{t('drawer.thankyou.stepPublish', 'Inbox & Publish')}</span>
+              </span>
             </div>
-          )}
+
+            <div className="ed-thankyou-actions">
+              <button
+                type="button"
+                className="ed-btn is-primary ed-thankyou-done-btn"
+                onClick={onClose}
+                autoFocus
+              >
+                {t('drawer.thankyou.done', 'Done')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="ed-drawer-head">
+              <div>
+                <span className="ed-section-label">
+                  {prefill?.contextLabel || t('drawer.eyebrow', 'Community Proposal')}
+                </span>
+                <h2 className="ed-panel-title" style={{ marginTop: '4px' }}>
+                  {modalHeading}
+                </h2>
+              </div>
+              <div className="ed-inline">
+                <button
+                  type="button"
+                  className="ed-btn is-ghost is-sm"
+                  onClick={handleResetDraft}
+                  title={t('common.clear', 'Reset draft')}
+                >
+                  <RotateCcwIcon size={13} />
+                  <span>{t('common.clear', 'Clear')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ed-btn is-ghost is-sm"
+                  onClick={onClose}
+                  aria-label={t('common.close', 'Close proposal drawer')}
+                >
+                  <XIcon size={16} />
+                </button>
+              </div>
+            </div>
+
+            <form id="online-proposal-form" className="ed-drawer-body" onSubmit={handleSubmit} noValidate>
+              {prefill?.feedbackNote && (
+                <div className="ed-notice is-accent" style={{ whiteSpace: 'pre-wrap', alignItems: 'flex-start' }}>
+                  <span>{prefill.feedbackNote}</span>
+                </div>
+              )}
 
           <p className="ed-small ed-muted" style={{ margin: 0, lineHeight: 1.55 }}>
             {isFocusedClaim
@@ -869,26 +914,28 @@ export const OnlineProposalDrawer: React.FC<{
           {submitError && <div className="ed-notice is-accent">{submitError}</div>}
         </form>
 
-        <div className="ed-drawer-foot">
-          <span className="ed-small ed-faint">
-            {t('drawer.footOnline', 'Reviewed by human editors before publication')}
-          </span>
-          <div className="ed-inline">
-            <button type="button" className="ed-btn" onClick={onClose}>
-              {t('common.close', 'Close')}
-            </button>
-            <button
-              type="submit"
-              form="online-proposal-form"
-              className="ed-btn is-primary"
-              disabled={submitting}
-            >
-              {submitting
-                ? t('drawer.submitting', 'Submitting…')
-                : t('drawer.submitOnline', 'Submit for Review')}
-            </button>
-          </div>
-        </div>
+            <div className="ed-drawer-foot">
+              <span className="ed-small ed-faint">
+                {t('drawer.footOnline', 'Reviewed by human editors before publication')}
+              </span>
+              <div className="ed-inline">
+                <button type="button" className="ed-btn" onClick={onClose}>
+                  {t('common.close', 'Close')}
+                </button>
+                <button
+                  type="submit"
+                  form="online-proposal-form"
+                  className="ed-btn is-primary"
+                  disabled={submitting}
+                >
+                  {submitting
+                    ? t('drawer.submitting', 'Submitting…')
+                    : t('drawer.submitOnline', 'Submit for Review')}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );
