@@ -1,0 +1,11 @@
+{
+  "name": "opae-eval-proxy",
+  "compatibility_date": "2026-11-27",
+  "pages_build_output_dir": "../../dist/pages-proxy",
+  "services": [
+    {
+      "binding": "APP",
+      "service": "open-problems-ai-eval"
+    }
+  ]
+}

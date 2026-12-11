@@ -11,6 +11,7 @@ tmp/
 # Strictly excluded private / unredacted internal materials (DO NOT PUSH TO PUBLIC REPO)
 legacy/
 data/internal/
+deploy/admin-guide/
 gpt_chat.md
 prompt.txt
 requirements_analysis.md
