@@ -2655,6 +2655,7 @@ button.ed-tag.is-ink:hover {
   overflow-y: auto;
   padding: 20px 22px 28px;
   display: grid;
+  grid-auto-rows: max-content;
   gap: 16px;
   align-content: start;
 }
@@ -3517,6 +3518,8 @@ button.ed-tag.is-ink:hover {
   border-radius: 8px;
   background: var(--ed-surface);
   overflow: hidden;
+  min-height: min-content;
+  flex-shrink: 0;
 }
 
 .ed-disclosure-trigger {
