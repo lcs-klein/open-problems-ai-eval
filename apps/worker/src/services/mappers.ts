@@ -1,10 +1,12 @@
 import type {
+  AuthProvider,
   AuthUser,
   CategoryCode,
   CollectiveDecision,
   NotificationKind,
   OpenProblem,
   PeerReview,
+  ProposalSubmitterAccount,
   ProposalType,
   PublicBundle,
   PublicTabId,
@@ -17,6 +19,7 @@ import type {
   StoredProposal,
   TerminologyRule,
   UserNotification,
+  UserRole,
 } from '@opae/core';
 import { generateId } from './crypto';
 
@@ -301,6 +304,11 @@ export interface ProposalRow {
   coi_statement: string;
   proposer_name: string;
   submitter_user_id?: string | null;
+  submitter_account_email?: string | null;
+  submitter_account_display_name?: string | null;
+  submitter_account_role?: UserRole | null;
+  submitter_account_auth_provider?: AuthProvider | null;
+  submitter_account_github_login?: string | null;
   challenge_milestone: string | null;
   challenge_owner: string | null;
   challenge_status: string | null;
@@ -314,6 +322,23 @@ export interface ProposalRow {
 }
 
 export function mapProposal(row: ProposalRow): StoredProposal {
+  const hasJoinedAccount =
+    'submitter_account_email' in row ||
+    'submitter_account_display_name' in row ||
+    'submitter_account_role' in row;
+  const submitterAccount: ProposalSubmitterAccount | null | undefined = !hasJoinedAccount
+    ? undefined
+    : row.submitter_user_id && row.submitter_account_email
+      ? {
+          id: row.submitter_user_id,
+          email: row.submitter_account_email,
+          display_name: row.submitter_account_display_name || row.proposer_name,
+          role: row.submitter_account_role || 'user',
+          auth_provider: row.submitter_account_auth_provider || 'email',
+          github_login: row.submitter_account_github_login ?? null,
+        }
+      : null;
+
   return {
     id: row.id,
     created_at: row.created_at,
@@ -334,6 +359,7 @@ export function mapProposal(row: ProposalRow): StoredProposal {
     coi_statement: row.coi_statement,
     proposer_name: row.proposer_name,
     submitter_user_id: row.submitter_user_id ?? null,
+    ...(submitterAccount !== undefined ? { submitter_account: submitterAccount } : {}),
     challenge_milestone: row.challenge_milestone ?? undefined,
     challenge_owner: row.challenge_owner ?? undefined,
     challenge_status: row.challenge_status ?? undefined,

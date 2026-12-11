@@ -1639,4 +1639,148 @@ describe('OPAE Worker API integration', () => {
     expect(auditRow?.action).toBe('proposal.withdraw');
     expect(auditRow?.actor_role).toBe('user');
   });
+
+  it('returns submitter_account on admin queue/history without leaking on public bootstrap, and preserves scores on merge publish', async () => {
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
+
+    // Create a second active Open Problem so we can test a merge proposal
+    const createProbRes = await app.request(
+      'https://example.workers.dev/api/admin/problems',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          id: 'C.F1b',
+          category: 'F',
+          title: 'Secondary Problem to Merge',
+          description: 'Secondary description for merge test.',
+        }),
+      },
+      env
+    );
+    expect(createProbRes.status).toBe(201);
+
+    // Record C.F1a's original scores before merge
+    const beforeRow = await env.DB.prepare('SELECT scores_json FROM open_problems WHERE id = ?')
+      .bind('C.F1a')
+      .first<{ scores_json: string }>();
+    expect(beforeRow?.scores_json).toBeTruthy();
+
+    // Regular user submits a merge proposal
+    const submitRes = await app.request(
+      'https://example.workers.dev/api/public/proposals',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: userCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          proposal_type: 'merge',
+          target_problem_ids: ['C.F1a', 'C.F1b'],
+          category: 'F',
+          proposed_title: 'Merged Foundations Problem',
+          proposed_description: 'Combined description covering both foundation problems.',
+          what_changed: 'Merged C.F1a and C.F1b.',
+          why_changed: 'These two problems share overlapping methodology and should be consolidated.',
+          is_original_synthesis: true,
+          source_url: '',
+          source_verification: '',
+          used_ai_assistance: false,
+          ai_disclosure_details: '',
+          human_verification_steps: '',
+          coi_statement: 'None declared',
+          proposer_name: 'Custom Author Label',
+          turnstile_token: 'dev-turnstile-bypass',
+        }),
+      },
+      env
+    );
+    expect(submitRes.status).toBe(201);
+    const { id: mergePropId } = (await submitRes.json()) as { id: string };
+
+    // Admin queue returns submitter_account joined from users
+    const queueRes = await app.request(
+      'https://example.workers.dev/api/admin/queue',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(queueRes.status).toBe(200);
+    const queue = (await queueRes.json()) as ModerationQueueResponse;
+    const queued = queue.proposals.find((p) => p.id === mergePropId);
+    expect(queued?.submitter_account?.email).toBe('user@test.org');
+    expect(queued?.submitter_account?.display_name).toBe('Dr. Community');
+    expect(queued?.submitter_account?.role).toBe('user');
+    expect(queued?.submitter_account?.auth_provider).toBe('email');
+
+    // Admin proposal history also returns submitter_account
+    const histRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${mergePropId}/history`,
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(histRes.status).toBe(200);
+    const hist = (await histRes.json()) as { proposal: StoredProposal };
+    expect(hist.proposal.submitter_account?.email).toBe('user@test.org');
+
+    // Publish merge WITHOUT sending scores, and WITH private review_notes distinct from public rationale
+    const pubRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${mergePropId}/publish`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          new_id: 'C.F1a',
+          title: 'Merged Foundations Problem (Final)',
+          description: 'Combined description covering both foundation problems.',
+          category: 'F',
+          rationale: 'Public governance rationale for merging C.F1a and C.F1b.',
+          review_notes: 'Thanks for the consolidation suggestion! Minor title polish applied.',
+        }),
+      },
+      env
+    );
+    expect(pubRes.status).toBe(200);
+
+    // Existing C.F1a scores are preserved when scores was omitted
+    const afterRow = await env.DB.prepare('SELECT scores_json FROM open_problems WHERE id = ?')
+      .bind('C.F1a')
+      .first<{ scores_json: string }>();
+    expect(afterRow?.scores_json).toBe(beforeRow?.scores_json);
+
+    // Submitter inbox receives the private review_notes
+    const notifRes = await app.request(
+      'https://example.workers.dev/api/notifications',
+      { headers: { Cookie: userCookie } },
+      env
+    );
+    expect(notifRes.status).toBe(200);
+    const notifPayload = (await notifRes.json()) as NotificationsResponse;
+    const latestNotif = notifPayload.notifications.find((n) => n.proposal_id === mergePropId);
+    expect(latestNotif?.body).toContain('Thanks for the consolidation suggestion!');
+
+    // Public bootstrap does NOT leak submitter_account / email on approved proposals
+    const bootRes = await app.request(
+      'https://example.workers.dev/api/public/bootstrap',
+      {},
+      env
+    );
+    expect(bootRes.status).toBe(200);
+    const boot = (await bootRes.json()) as PublicBootstrapResponse;
+    const pubProp = boot.bundle.participation.proposals.find((p) => p.id === mergePropId) as
+      | StoredProposal
+      | undefined;
+    expect(pubProp).toBeDefined();
+    expect(pubProp?.submitter_account).toBeUndefined();
+  });
 });

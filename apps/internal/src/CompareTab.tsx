@@ -14,7 +14,6 @@ import {
   FileTextIcon,
   GOVERNANCE_LABELS,
   RotateCcwIcon,
-  ScorePills,
   SearchIcon,
   SlidersIcon,
   TerminologyAlertsPanel,
@@ -473,7 +472,7 @@ export const CompareTab: React.FC<{
                   onClick={() => onJumpToEdit(selectedProb.id, false)}
                 >
                   <EditIcon size={13} />
-                  <span>Edit Wording &amp; Scores</span>
+                  <span>Edit Problem</span>
                 </button>
                 <button
                   type="button"
@@ -567,11 +566,6 @@ export const CompareTab: React.FC<{
                     {selectedProb.lineage.why_changed}
                   </p>
                 </div>
-              </div>
-
-              <div style={{ display: 'grid', gap: '8px' }}>
-                <span className="ed-section-label">Five-Dimension Rubric Scores</span>
-                <ScorePills scores={selectedProb.scores} />
               </div>
             </>
           )}

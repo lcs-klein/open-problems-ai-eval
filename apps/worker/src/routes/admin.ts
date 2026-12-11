@@ -46,13 +46,20 @@ adminRoutes.get('/queue', async (c) => {
   const db = c.env.DB;
   const [propRes, revRes, decRes] = await db.batch([
     db.prepare(
-      `SELECT * FROM proposals
-       ORDER BY CASE moderation_status
+      `SELECT p.*,
+              u.email AS submitter_account_email,
+              u.display_name AS submitter_account_display_name,
+              u.role AS submitter_account_role,
+              u.auth_provider AS submitter_account_auth_provider,
+              u.github_login AS submitter_account_github_login
+       FROM proposals p
+       LEFT JOIN users u ON p.submitter_user_id = u.id
+       ORDER BY CASE p.moderation_status
          WHEN 'pending' THEN 0
          WHEN 'approved_manual' THEN 1
          WHEN 'needs_revision' THEN 2
          ELSE 3
-       END, COALESCE(reviewed_at, created_at) DESC LIMIT 200`
+       END, COALESCE(p.reviewed_at, p.created_at) DESC LIMIT 200`
     ),
     db.prepare('SELECT * FROM peer_reviews ORDER BY CASE moderation_status WHEN \'pending\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200'),
     db.prepare('SELECT * FROM collective_decisions ORDER BY decided_at DESC LIMIT 200'),
@@ -83,7 +90,17 @@ adminRoutes.get('/queue', async (c) => {
 // Full processing history & linked decisions for a single proposal
 adminRoutes.get('/proposals/:id/history', async (c) => {
   const id = c.req.param('id');
-  const row = await c.env.DB.prepare('SELECT * FROM proposals WHERE id = ?')
+  const row = await c.env.DB.prepare(
+    `SELECT p.*,
+            u.email AS submitter_account_email,
+            u.display_name AS submitter_account_display_name,
+            u.role AS submitter_account_role,
+            u.auth_provider AS submitter_account_auth_provider,
+            u.github_login AS submitter_account_github_login
+     FROM proposals p
+     LEFT JOIN users u ON p.submitter_user_id = u.id
+     WHERE p.id = ?`
+  )
     .bind(id)
     .first<ProposalRow>();
   if (!row) return c.json({ error: `Proposal ${id} not found.` }, 404);
@@ -121,7 +138,17 @@ adminRoutes.post('/proposals/:id/publish', async (c) => {
   const body = (await c.req.json().catch(() => null)) as PublishProposalRequest | null;
   if (!body) return c.json({ error: 'Invalid JSON request body.' }, 400);
 
-  const row = await c.env.DB.prepare('SELECT * FROM proposals WHERE id = ?')
+  const row = await c.env.DB.prepare(
+    `SELECT p.*,
+            u.email AS submitter_account_email,
+            u.display_name AS submitter_account_display_name,
+            u.role AS submitter_account_role,
+            u.auth_provider AS submitter_account_auth_provider,
+            u.github_login AS submitter_account_github_login
+     FROM proposals p
+     LEFT JOIN users u ON p.submitter_user_id = u.id
+     WHERE p.id = ?`
+  )
     .bind(id)
     .first<ProposalRow>();
   if (!row) return c.json({ error: `Proposal ${id} not found.` }, 404);
@@ -184,7 +211,17 @@ adminRoutes.post('/proposals/:id/decide', async (c) => {
     return c.json({ error: 'Please provide feedback or rationale (>= 5 chars).' }, 400);
   }
 
-  const row = await c.env.DB.prepare('SELECT * FROM proposals WHERE id = ?')
+  const row = await c.env.DB.prepare(
+    `SELECT p.*,
+            u.email AS submitter_account_email,
+            u.display_name AS submitter_account_display_name,
+            u.role AS submitter_account_role,
+            u.auth_provider AS submitter_account_auth_provider,
+            u.github_login AS submitter_account_github_login
+     FROM proposals p
+     LEFT JOIN users u ON p.submitter_user_id = u.id
+     WHERE p.id = ?`
+  )
     .bind(id)
     .first<ProposalRow>();
   if (!row) return c.json({ error: `Proposal ${id} not found.` }, 404);

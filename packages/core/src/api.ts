@@ -96,10 +96,20 @@ export interface MyProposalsResponse {
   proposals: StoredProposal[];
 }
 
+export interface ProposalSubmitterAccount {
+  id: string;
+  email: string;
+  display_name: string;
+  role: UserRole;
+  auth_provider: AuthProvider;
+  github_login?: string | null;
+}
+
 export interface StoredProposal extends ProposalDraft {
   moderation_status: ProposalModerationStatus;
   terminology_alerts: TerminologyAlert[];
   submitter_user_id?: string | null;
+  submitter_account?: ProposalSubmitterAccount | null;
   reviewed_by?: string | null;
   reviewed_by_name?: string | null;
   reviewed_at?: string | null;

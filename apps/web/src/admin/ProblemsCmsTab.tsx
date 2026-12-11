@@ -13,7 +13,6 @@ import {
   ArrowUpRightIcon,
   ChevronDownIcon,
   PlusIcon,
-  RUBRIC_SHORT,
   RotateCcwIcon,
   SearchIcon,
   TerminologyAlertsPanel,
@@ -24,7 +23,6 @@ import {
 import { ApiError, adminApi } from '../api/client';
 
 const CATEGORY_CODES: CategoryCode[] = ['F', 'T', 'V', 'D', 'L', 'I', 'P'];
-const RUBRIC_GATES = ['Gate >= 3', 'Gate >= 2', 'Gate >= 2', 'Coverage', 'Coverage'];
 
 interface ProblemsCmsTabProps {
   problems: OpenProblem[];
@@ -84,8 +82,7 @@ export const ProblemsCmsTab: React.FC<ProblemsCmsTabProps> = ({
   const [referenceIds, setReferenceIds] = useState<string[]>([]);
   const [refPickerSearch, setRefPickerSearch] = useState('');
 
-  // Rubric, Governance, Provenance, Lineage
-  const [scores, setScores] = useState<number[]>([3, 3, 3, 3, 3]);
+  // Governance, Provenance, Lineage
   const [govStatus, setGovStatus] = useState<GovernanceStatus>('moderator_approved');
   const [moderatorName, setModeratorName] = useState('');
   const [decisionDate, setDecisionDate] = useState('');
@@ -160,7 +157,6 @@ export const ProblemsCmsTab: React.FC<ProblemsCmsTabProps> = ({
     setStakeholders([...(p.stakeholders ?? [])]);
     setReferenceIds([...(p.reference_ids ?? [])]);
 
-    setScores(p.scores?.length === 5 ? [...p.scores] : [3, 3, 3, 3, 3]);
     setGovStatus(p.governance?.status ?? 'moderator_approved');
     setModeratorName(p.governance?.moderator_signoff?.moderator_name ?? '');
     setDecisionDate(p.governance?.moderator_signoff?.decision_date ?? '');
@@ -210,7 +206,6 @@ export const ProblemsCmsTab: React.FC<ProblemsCmsTabProps> = ({
     setResearchTargets([]);
     setStakeholders([]);
     setReferenceIds([]);
-    setScores([3, 3, 3, 3, 3]);
     setGovStatus('moderator_approved');
     setModeratorName('');
     setDecisionDate(new Date().toISOString().slice(0, 10));
@@ -389,7 +384,6 @@ export const ProblemsCmsTab: React.FC<ProblemsCmsTabProps> = ({
       research_targets: researchTargets,
       stakeholders,
       reference_ids: referenceIds,
-      scores,
       governance_status: govStatus,
       moderator_name: moderatorName.trim() || null,
       decision_date: decisionDate.trim() || null,
@@ -989,14 +983,14 @@ export const ProblemsCmsTab: React.FC<ProblemsCmsTabProps> = ({
           }}
         />
 
-        {/* Section 4: Collapsible Rubric, Governance, Provenance & Lineage */}
+        {/* Section 4: Collapsible Governance, Provenance & Lineage */}
         <div style={{ border: '1px solid var(--ed-border)', borderRadius: '10px', overflow: 'hidden' }}>
           <button
             type="button"
             className="ed-disclosure-trigger"
             onClick={() => setGovExpanded((v) => !v)}
           >
-            <span>4. Rubric Scores, Governance, Provenance &amp; Lineage</span>
+            <span>4. Governance, Provenance &amp; Lineage</span>
             <ChevronDownIcon
               size={14}
               className={`ed-disclosure-chevron ${govExpanded ? 'is-open' : ''}`}
@@ -1004,30 +998,6 @@ export const ProblemsCmsTab: React.FC<ProblemsCmsTabProps> = ({
           </button>
           {govExpanded && (
             <div className="ed-disclosure-body">
-              <div className="ed-field-row">
-                {RUBRIC_SHORT.map((lbl, idx) => (
-                  <label key={lbl} className="ed-field" style={{ flex: '1 1 95px' }}>
-                    <span>
-                      Q{idx + 1} · {lbl}
-                    </span>
-                    <span className="ed-faint" style={{ fontSize: '11px' }}>
-                      {RUBRIC_GATES[idx]}
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={4}
-                      className="ed-input ed-mono"
-                      value={scores[idx] ?? 3}
-                      onChange={(e) => {
-                        const val = Math.max(0, Math.min(4, Number(e.target.value) || 0));
-                        setScores((prev) => prev.map((s, i) => (i === idx ? val : s)));
-                      }}
-                    />
-                  </label>
-                ))}
-              </div>
-
               <div className="ed-field-row">
                 <label className="ed-field" style={{ flex: '1 1 180px' }}>
                   Governance Status

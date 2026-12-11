@@ -233,7 +233,15 @@ export async function publishProposalTransaction(
     const description = (input.description ?? proposal.proposed_description).trim();
     if (!title) throw new PublishError('Merged title is required.');
 
-    const scores = normalizeScores(input.scores, [3, 3, 3, 3, 3]);
+    const existingMerged = await db
+      .prepare('SELECT * FROM open_problems WHERE id = ?')
+      .bind(mergedId)
+      .first<OpenProblemRow>();
+
+    const scores = normalizeScores(
+      input.scores,
+      existingMerged ? mapPublicOpenProblem(existingMerged).scores : [3, 3, 3, 3, 3]
+    );
     const alerts = checkTerminology(`${title} ${description}`, rules);
     const lineage = {
       type: 'merge',
@@ -246,11 +254,6 @@ export async function publishProposalTransaction(
       why_changed: (input.why_changed || proposal.why_changed || rationale).trim(),
       justification_status: 'documented',
     };
-
-    const existingMerged = await db
-      .prepare('SELECT * FROM open_problems WHERE id = ?')
-      .bind(mergedId)
-      .first<OpenProblemRow>();
 
     if (existingMerged) {
       statements.push(

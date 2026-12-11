@@ -20,7 +20,6 @@ import {
   Toast,
 } from '@opae/ui';
 import { CompareTab } from '../../../internal/src/CompareTab';
-import { ResearchAgendaTab } from '../../../internal/src/AgendaRubricReviewTabs';
 import { ApiError, adminApi, authApi, internalApi } from '../api/client';
 import { AccountsAuditTab } from './AccountsAuditTab';
 import { AgendaMetaRulesTab } from './AgendaMetaRulesTab';
@@ -35,7 +34,7 @@ import { SourcesCmsTab } from './SourcesCmsTab';
 
 export type AdminSection = 'cms' | 'moderation' | 'research' | 'system';
 export type CmsSubTab = 'problems' | 'challenges' | 'sources' | 'site' | 'rules';
-export type ResearchSubTab = 'compare' | 'sources' | 'frontier';
+export type ResearchSubTab = 'compare' | 'sources';
 export type SystemSubTab = 'releases' | 'team';
 
 interface ParsedAdminHash {
@@ -47,7 +46,7 @@ interface ParsedAdminHash {
 }
 
 const VALID_CMS_TABS = new Set<CmsSubTab>(['problems', 'challenges', 'sources', 'site', 'rules']);
-const VALID_RESEARCH_TABS = new Set<ResearchSubTab>(['compare', 'sources', 'frontier']);
+const VALID_RESEARCH_TABS = new Set<ResearchSubTab>(['compare', 'sources']);
 const VALID_SYSTEM_TABS = new Set<SystemSubTab>(['releases', 'team']);
 
 function parseAdminHash(): ParsedAdminHash {
@@ -360,13 +359,12 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
       if (cmsTab === 'challenges') return 'Specific Challenges CMS';
       if (cmsTab === 'sources') return 'Literature Sources CMS';
       if (cmsTab === 'site') return 'Page Copy, Bilingual Overrides & Visibility Controls';
-      return 'Project Metadata, Rubric, Terminology Rules & Replay Kits';
+      return 'Project Metadata, Terminology Rules & Replay Kits';
     }
     if (section === 'moderation') return 'Community Moderation & One-Click Publishing';
     if (section === 'research') {
       if (researchTab === 'compare') return 'Manuscript Crosswalk & Live Agenda';
-      if (researchTab === 'sources') return 'Unredacted Internal Evidence Corpus';
-      return 'Pipeline & Combinatorial Frontier';
+      return 'Unredacted Internal Evidence Corpus';
     }
     if (systemTab === 'releases') return 'Version Snapshots, Full-Site Rollback & JSON Export';
     return 'Team Accounts & Immutable Audit Log';
@@ -491,7 +489,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                       ['challenges', `Challenges (${activeChallengeCount})`, 'Tier 3 entries & evidence'],
                       ['sources', `Sources (${adminReferences.length})`, 'Literature & Table 2'],
                       ['site', 'Page Copy & Switches', 'Hero, notices, EN/ZH & tabs'],
-                      ['rules', 'Project & Rules', 'Metadata, rubric & terminology'],
+                      ['rules', 'Project & Rules', 'Metadata & terminology'],
                     ] as Array<[CmsSubTab, string, string]>
                   ).map(([id, title, desc]) => (
                     <button
@@ -518,7 +516,6 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                     [
                       ['compare', 'Manuscript Crosswalk', 'Diff live agenda vs manuscript'],
                       ['sources', 'Internal Sources', 'Unredacted experts & literature'],
-                      ['frontier', 'Combinatorial Frontier', 'Pipeline optimization chart'],
                     ] as Array<[ResearchSubTab, string, string]>
                   ).map(([id, title, desc]) => (
                     <button
@@ -631,6 +628,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                     categories={siteConfig.categories}
                     terminologyRules={siteConfig.terminology_rules}
                     openProblems={crosswalk.open_problems}
+                    specificChallenges={adminChallenges}
                     onRefresh={refreshWorkspace}
                     onNotify={setToast}
                     onJumpToCms={(proposal: StoredProposal, targetId?: string) => {
@@ -699,10 +697,6 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                       syncAdminHash('research', 'compare');
                     }}
                   />
-                )}
-
-                {section === 'research' && researchTab === 'frontier' && (
-                  <ResearchAgendaTab bundle={compatInternalBundle} />
                 )}
 
                 {section === 'system' && systemTab === 'releases' && (

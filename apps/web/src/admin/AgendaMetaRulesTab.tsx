@@ -3,7 +3,6 @@ import type {
   AdminSiteConfigResponse,
   PublicBundle,
   ReproducePackage,
-  RubricDimension,
   TerminologyRule,
 } from '@opae/core';
 import { PlusIcon, TrashIcon } from '@opae/ui';
@@ -22,7 +21,6 @@ export const AgendaMetaRulesTab: React.FC<AgendaMetaRulesTabProps> = ({
 }) => {
   const [project, setProject] = useState<PublicBundle['project']>(siteConfig.project);
   const [taxonomy, setTaxonomy] = useState<PublicBundle['taxonomy']>(siteConfig.taxonomy);
-  const [rubric, setRubric] = useState<RubricDimension[]>(siteConfig.rubric);
   const [rules, setRules] = useState<TerminologyRule[]>(siteConfig.terminology_rules);
   const [recomputeAlerts, setRecomputeAlerts] = useState(true);
   const [packages, setPackages] = useState<ReproducePackage[]>(siteConfig.reproduce_packages);
@@ -33,13 +31,12 @@ export const AgendaMetaRulesTab: React.FC<AgendaMetaRulesTabProps> = ({
   useEffect(() => {
     setProject(siteConfig.project);
     setTaxonomy(siteConfig.taxonomy);
-    setRubric(siteConfig.rubric);
     setRules(siteConfig.terminology_rules);
     setPackages(siteConfig.reproduce_packages);
   }, [siteConfig]);
 
   const saveSection = async (
-    section: 'project' | 'taxonomy' | 'rubric' | 'terminology_rules' | 'reproduce_packages',
+    section: 'project' | 'taxonomy' | 'terminology_rules' | 'reproduce_packages',
     value: unknown,
     label: string,
     extra?: { recompute_alerts?: boolean }
@@ -230,91 +227,7 @@ export const AgendaMetaRulesTab: React.FC<AgendaMetaRulesTabProps> = ({
         </div>
       </form>
 
-      {/* 3. Screening Rubric (Q1-Q5) */}
-      <form
-        className="ed-panel ed-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void saveSection('rubric', rubric, 'Screening Rubric');
-        }}
-      >
-        <div className="ed-between">
-          <div>
-            <span className="ed-section-label">3. Five-Dimension Rubric ({rubric.length})</span>
-            <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
-              Screening Rubric Dimensions
-            </h2>
-          </div>
-          <button
-            type="submit"
-            className="ed-btn is-primary is-sm"
-            disabled={savingSection === 'rubric'}
-          >
-            {savingSection === 'rubric' ? 'Saving…' : 'Save Rubric'}
-          </button>
-        </div>
-
-        {rubric.map((dim, idx) => (
-          <div key={dim.id || idx} className="ed-cms-section">
-            <div className="ed-field-row">
-              <label className="ed-field" style={{ width: '90px' }}>
-                ID
-                <input
-                  type="text"
-                  className="ed-input ed-mono"
-                  value={dim.id}
-                  onChange={(e) =>
-                    setRubric((prev) =>
-                      prev.map((r, i) => (i === idx ? { ...r, id: e.target.value } : r))
-                    )
-                  }
-                />
-              </label>
-              <label className="ed-field" style={{ flex: '1 1 200px' }}>
-                Label (EN)
-                <input
-                  type="text"
-                  className="ed-input"
-                  value={dim.label}
-                  onChange={(e) =>
-                    setRubric((prev) =>
-                      prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r))
-                    )
-                  }
-                />
-              </label>
-              <label className="ed-field" style={{ flex: '1 1 200px' }}>
-                Rule / Gate Note (EN)
-                <input
-                  type="text"
-                  className="ed-input"
-                  value={dim.rule ?? ''}
-                  onChange={(e) =>
-                    setRubric((prev) =>
-                      prev.map((r, i) => (i === idx ? { ...r, rule: e.target.value } : r))
-                    )
-                  }
-                />
-              </label>
-            </div>
-            <label className="ed-field">
-              Description (EN)
-              <textarea
-                className="ed-textarea"
-                rows={2}
-                value={dim.description}
-                onChange={(e) =>
-                  setRubric((prev) =>
-                    prev.map((r, i) => (i === idx ? { ...r, description: e.target.value } : r))
-                  )
-                }
-              />
-            </label>
-          </div>
-        ))}
-      </form>
-
-      {/* 4. Terminology Lock Rules */}
+      {/* 3. Terminology Lock Rules */}
       <form
         className="ed-panel ed-form"
         onSubmit={(e) => {
@@ -326,7 +239,7 @@ export const AgendaMetaRulesTab: React.FC<AgendaMetaRulesTabProps> = ({
       >
         <div className="ed-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
           <div>
-            <span className="ed-section-label">4. Terminology Lock ({rules.length} rules)</span>
+            <span className="ed-section-label">3. Terminology Lock ({rules.length} rules)</span>
             <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
               Locked Manuscript Terminology Rules
             </h2>
@@ -487,7 +400,7 @@ export const AgendaMetaRulesTab: React.FC<AgendaMetaRulesTabProps> = ({
         ))}
       </form>
 
-      {/* 5. Methodology Reproduce Packages */}
+      {/* 4. Methodology Reproduce Packages */}
       <form
         className="ed-panel ed-form"
         onSubmit={(e) => {
@@ -498,7 +411,7 @@ export const AgendaMetaRulesTab: React.FC<AgendaMetaRulesTabProps> = ({
         <div className="ed-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
           <div>
             <span className="ed-section-label">
-              5. Methodology Replay Kits ({packages.length})
+              4. Methodology Replay Kits ({packages.length})
             </span>
             <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
               Downloadable Reproduce Packages
