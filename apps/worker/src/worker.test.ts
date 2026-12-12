@@ -453,8 +453,8 @@ describe('OPAE Worker API integration', () => {
     ).toBe(403);
   });
 
-  it('supports GitHub OAuth sign-in, auto-links regular users by email, and blocks admin GitHub login', async () => {
-    // Step 1: Start OAuth flow
+  it('supports GitHub OAuth sign-in for regular and admin users, with next=/admin redirect', async () => {
+    // Step 1: Start OAuth flow for regular user (default next='/')
     const startRes = await app.request('https://example.workers.dev/api/auth/github', {}, env);
     expect(startRes.status).toBe(302);
     const location = startRes.headers.get('location') || '';
@@ -510,10 +510,16 @@ describe('OPAE Worker API integration', () => {
     expect(me.user?.auth_provider).toBe('github');
     expect(me.user?.github_login).toBe('octocat');
 
-    // Now test GitHub login matching an ADMIN email -> must be blocked!
-    const startRes2 = await app.request('https://example.workers.dev/api/auth/github', {}, env);
+    // Step 2: Admin login via GitHub OAuth with next=/admin -> succeeds, links GitHub, keeps role='admin'
+    const startRes2 = await app.request(
+      'https://example.workers.dev/api/auth/github?next=/admin',
+      {},
+      env
+    );
+    expect(startRes2.status).toBe(302);
     const stateCookie2 = extractCookie(startRes2, 'opae_gh_state');
     const stateParam2 = new URL(startRes2.headers.get('location')!).searchParams.get('state')!;
+    expect(stateCookie2).toContain(stateParam2);
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -528,7 +534,12 @@ describe('OPAE Worker API integration', () => {
       }
       if (url.includes('api.github.com/user')) {
         return new Response(
-          JSON.stringify({ id: 999999, login: 'admin-gh', name: 'Admin GH' }),
+          JSON.stringify({
+            id: 999999,
+            login: 'admin-gh',
+            name: 'Admin GH',
+            avatar_url: 'https://avatars.githubusercontent.com/u/999999',
+          }),
           { status: 200 }
         );
       }
@@ -541,8 +552,203 @@ describe('OPAE Worker API integration', () => {
       env
     );
     expect(adminGhRes.status).toBe(302);
-    expect(adminGhRes.headers.get('location')).toBe('/?auth_error=admin_password_only');
-    expect(extractCookie(adminGhRes)).toBe('');
+    expect(adminGhRes.headers.get('location')).toBe('/admin?auth=github_ok');
+    const adminSessionCookie = extractCookie(adminGhRes);
+    expect(adminSessionCookie).toContain('opae_session=');
+
+    const adminMeRes = await app.request(
+      'https://example.workers.dev/api/auth/me',
+      { headers: { Cookie: adminSessionCookie } },
+      env
+    );
+    const adminMe = (await adminMeRes.json()) as AuthMeResponse;
+    expect(adminMe.authenticated).toBe(true);
+    expect(adminMe.user?.email).toBe('admin@test.org');
+    expect(adminMe.user?.role).toBe('admin');
+    expect(adminMe.user?.auth_provider).toBe('both');
+    expect(adminMe.user?.github_login).toBe('admin-gh');
+
+    const queueRes = await app.request(
+      'https://example.workers.dev/api/admin/queue',
+      { headers: { Cookie: adminSessionCookie } },
+      env
+    );
+    expect(queueRes.status).toBe(200);
+
+    // Step 3: Disabled admin account must still be blocked on GitHub OAuth
+    await env.DB.prepare('UPDATE users SET is_active = 0 WHERE id = ?').bind('USR-ADMIN').run();
+    const startRes3 = await app.request(
+      'https://example.workers.dev/api/auth/github?next=/admin',
+      {},
+      env
+    );
+    const stateCookie3 = extractCookie(startRes3, 'opae_gh_state');
+    const stateParam3 = new URL(startRes3.headers.get('location')!).searchParams.get('state')!;
+    const disabledAdminRes = await app.request(
+      `https://example.workers.dev/api/auth/github/callback?code=mock_code&state=${encodeURIComponent(stateParam3)}`,
+      { headers: { Cookie: stateCookie3 } },
+      env
+    );
+    expect(disabledAdminRes.status).toBe(302);
+    expect(disabledAdminRes.headers.get('location')).toBe('/admin?auth_error=account_disabled');
+    expect(extractCookie(disabledAdminRes)).toBe('');
+  });
+
+  it('rejects unsafe GitHub OAuth next redirects and unverified GitHub emails', async () => {
+    // 1. Unconfigured GitHub OAuth respects safe next=/admin and sanitizes unsafe next values
+    const unconfiguredEnv: AppBindings = {
+      ...env,
+      GITHUB_CLIENT_ID: '',
+      GITHUB_CLIENT_SECRET: '',
+    };
+    const unconfAdmin = await app.request(
+      'https://example.workers.dev/api/auth/github?next=/admin',
+      {},
+      unconfiguredEnv
+    );
+    expect(unconfAdmin.status).toBe(302);
+    expect(unconfAdmin.headers.get('location')).toBe('/admin?auth_error=github_not_configured');
+
+    const unconfEvil = await app.request(
+      'https://example.workers.dev/api/auth/github?next=https://evil.com',
+      {},
+      unconfiguredEnv
+    );
+    expect(unconfEvil.status).toBe(302);
+    expect(unconfEvil.headers.get('location')).toBe('/?auth_error=github_not_configured');
+
+    // 2. Unsafe next values (external URL and protocol-relative URL) fall back safely to '/'
+    for (const unsafeNext of ['https://evil.com', '//evil.com', '/\\evil.com', '/admin/evil']) {
+      const startRes = await app.request(
+        `https://example.workers.dev/api/auth/github?next=${encodeURIComponent(unsafeNext)}`,
+        {},
+        env
+      );
+      expect(startRes.status).toBe(302);
+      const stateCookie = extractCookie(startRes, 'opae_gh_state');
+      const stateParam = new URL(startRes.headers.get('location')!).searchParams.get('state')!;
+
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('github.com/login/oauth/access_token')) {
+          return new Response(JSON.stringify({ access_token: 'gho_safe_token' }), { status: 200 });
+        }
+        if (url.includes('api.github.com/user/emails')) {
+          return new Response(
+            JSON.stringify([{ email: 'safe@github.dev', primary: true, verified: true }]),
+            { status: 200 }
+          );
+        }
+        if (url.includes('api.github.com/user')) {
+          return new Response(
+            JSON.stringify({ id: 777777, login: 'safeuser', name: 'Safe User' }),
+            { status: 200 }
+          );
+        }
+        return new Response('not found', { status: 404 });
+      });
+
+      const cbRes = await app.request(
+        `https://example.workers.dev/api/auth/github/callback?code=mock_code&state=${encodeURIComponent(stateParam)}`,
+        { headers: { Cookie: stateCookie } },
+        env
+      );
+      expect(cbRes.status).toBe(302);
+      expect(cbRes.headers.get('location')).toBe('/?auth=github_ok');
+    }
+
+    // 3. Unverified email in /user/emails is rejected even if profile.email matches an account
+    const startUnverified = await app.request(
+      'https://example.workers.dev/api/auth/github?next=/admin',
+      {},
+      env
+    );
+    const stateCookieUnverified = extractCookie(startUnverified, 'opae_gh_state');
+    const stateParamUnverified = new URL(
+      startUnverified.headers.get('location')!
+    ).searchParams.get('state')!;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('github.com/login/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'gho_unverified_token' }), {
+          status: 200,
+        });
+      }
+      if (url.includes('api.github.com/user/emails')) {
+        return new Response(
+          JSON.stringify([{ email: 'admin@test.org', primary: true, verified: false }]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.github.com/user')) {
+        return new Response(
+          JSON.stringify({
+            id: 888888,
+            login: 'spoof-user',
+            name: 'Spoof User',
+            email: 'admin@test.org',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const unverifiedCb = await app.request(
+      `https://example.workers.dev/api/auth/github/callback?code=mock_code&state=${encodeURIComponent(stateParamUnverified)}`,
+      { headers: { Cookie: stateCookieUnverified } },
+      env
+    );
+    expect(unverifiedCb.status).toBe(302);
+    expect(unverifiedCb.headers.get('location')).toBe(
+      '/admin?auth_error=github_no_verified_email'
+    );
+    expect(extractCookie(unverifiedCb)).toBe('');
+
+    // 4. Failed /user/emails request also rejects without falling back to profile.email
+    const startEmailsFail = await app.request(
+      'https://example.workers.dev/api/auth/github',
+      {},
+      env
+    );
+    const stateCookieFail = extractCookie(startEmailsFail, 'opae_gh_state');
+    const stateParamFail = new URL(startEmailsFail.headers.get('location')!).searchParams.get(
+      'state'
+    )!;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('github.com/login/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'gho_fail_emails_token' }), {
+          status: 200,
+        });
+      }
+      if (url.includes('api.github.com/user/emails')) {
+        return new Response('forbidden', { status: 403 });
+      }
+      if (url.includes('api.github.com/user')) {
+        return new Response(
+          JSON.stringify({
+            id: 888889,
+            login: 'spoof-user-2',
+            name: 'Spoof User 2',
+            email: 'admin@test.org',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const emailsFailCb = await app.request(
+      `https://example.workers.dev/api/auth/github/callback?code=mock_code&state=${encodeURIComponent(stateParamFail)}`,
+      { headers: { Cookie: stateCookieFail } },
+      env
+    );
+    expect(emailsFailCb.status).toBe(302);
+    expect(emailsFailCb.headers.get('location')).toBe('/?auth_error=github_no_verified_email');
+    expect(extractCookie(emailsFailCb)).toBe('');
   });
 
   it('delivers in-app inbox notifications on revision request, rejection, and approval, and supports one-click user export', async () => {

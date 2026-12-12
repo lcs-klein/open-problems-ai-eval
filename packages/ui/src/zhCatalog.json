@@ -547,7 +547,6 @@
   "auth.promptSnapshot": "请先登录账号后再下载完整版本快照 JSON 文件。",
   "auth.errGithubCancelled": "已取消 GitHub 授权登录。",
   "auth.errGithubState": "GitHub 登录安全校验已过期，请重试。",
-  "auth.errGithubAdminOnly": "该邮箱对应管理员账号。为保障安全，管理员请使用邮箱和密码登录。",
   "auth.errGithubDisabled": "该账号已被禁用，请联系管理员。",
   "auth.errGithubNoEmail": "未能从 GitHub 获取已验证邮箱，请检查 GitHub 邮箱设置或改用邮箱注册。",
   "auth.errGithubFailed": "GitHub 登录失败，请稍后重试。",

@@ -259,10 +259,6 @@ const PublicAppShell: React.FC<{
           'auth.errGithubState',
           'GitHub sign-in security check expired. Please try again.'
         ),
-        admin_password_only: t(
-          'auth.errGithubAdminOnly',
-          'Administrator accounts must sign in with email and password.'
-        ),
         account_disabled: t(
           'auth.errGithubDisabled',
           'This account has been disabled. Please contact an administrator.'

@@ -22,6 +22,7 @@ import {
   generateSessionToken,
   hashPassword,
   sha256Hex,
+  timingSafeEqualBytes,
   verifyPassword,
 } from '../services/crypto';
 import {
@@ -33,7 +34,29 @@ import {
 export const authRoutes = new Hono<AppEnv>();
 
 const GITHUB_STATE_COOKIE = 'opae_gh_state';
+const ALLOWED_GITHUB_NEXT_RE = /^\/(admin)?$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function sanitizeGithubNextPath(raw: string | undefined | null): string {
+  const value = (raw || '').trim();
+  return ALLOWED_GITHUB_NEXT_RE.test(value) ? value : '/';
+}
+
+function encodeGithubStateCookie(state: string, nextPath: string): string {
+  return `${state}:${sanitizeGithubNextPath(nextPath)}`;
+}
+
+function parseGithubStateCookie(raw: string | undefined): { state: string; nextPath: string } {
+  if (!raw) return { state: '', nextPath: '/' };
+  const sep = raw.indexOf(':');
+  if (sep === -1) {
+    return { state: raw, nextPath: '/' };
+  }
+  return {
+    state: raw.slice(0, sep),
+    nextPath: sanitizeGithubNextPath(raw.slice(sep + 1)),
+  };
+}
 
 interface UserLoginRow {
   id: string;
@@ -270,8 +293,9 @@ authRoutes.post('/login', async (c) => {
 
 // --- GitHub OAuth 2.0 ---
 authRoutes.get('/github', async (c) => {
+  const nextPath = sanitizeGithubNextPath(c.req.query('next'));
   if (!isGithubOAuthConfigured(c.env)) {
-    return c.redirect('/?auth_error=github_not_configured', 302);
+    return c.redirect(`${nextPath}?auth_error=github_not_configured`, 302);
   }
 
   const reqUrl = new URL(c.req.url);
@@ -279,7 +303,7 @@ authRoutes.get('/github', async (c) => {
   const state = generateSessionToken();
   const isHttps = reqUrl.protocol === 'https:';
 
-  setCookie(c, GITHUB_STATE_COOKIE, state, {
+  setCookie(c, GITHUB_STATE_COOKIE, encodeGithubStateCookie(state, nextPath), {
     httpOnly: true,
     secure: isHttps,
     sameSite: 'Lax',
@@ -311,11 +335,16 @@ interface GithubEmailPayload {
 }
 
 authRoutes.get('/github/callback', async (c) => {
-  const expectedState = getCookie(c, GITHUB_STATE_COOKIE);
+  const { state: expectedState, nextPath } = parseGithubStateCookie(
+    getCookie(c, GITHUB_STATE_COOKIE)
+  );
   deleteCookie(c, GITHUB_STATE_COOKIE, { path: '/' });
 
+  const redirectError = (code: string) => c.redirect(`${nextPath}?auth_error=${code}`, 302);
+  const redirectSuccess = () => c.redirect(`${nextPath}?auth=github_ok`, 302);
+
   if (!isGithubOAuthConfigured(c.env)) {
-    return c.redirect('/?auth_error=github_not_configured', 302);
+    return redirectError('github_not_configured');
   }
 
   const code = c.req.query('code');
@@ -323,10 +352,15 @@ authRoutes.get('/github/callback', async (c) => {
   const oauthError = c.req.query('error');
 
   if (oauthError || !code) {
-    return c.redirect('/?auth_error=github_cancelled', 302);
+    return redirectError('github_cancelled');
   }
-  if (!expectedState || !state || state !== expectedState) {
-    return c.redirect('/?auth_error=github_state_mismatch', 302);
+  const encoder = new TextEncoder();
+  if (
+    !expectedState ||
+    !state ||
+    !timingSafeEqualBytes(encoder.encode(state), encoder.encode(expectedState))
+  ) {
+    return redirectError('github_state_mismatch');
   }
 
   const reqUrl = new URL(c.req.url);
@@ -349,13 +383,13 @@ authRoutes.get('/github/callback', async (c) => {
     });
 
     if (!tokenRes.ok) {
-      return c.redirect('/?auth_error=github_token_failed', 302);
+      return redirectError('github_token_failed');
     }
 
     const tokenJson = (await tokenRes.json()) as { access_token?: string; error?: string };
     const accessToken = tokenJson.access_token;
     if (!accessToken) {
-      return c.redirect('/?auth_error=github_token_failed', 302);
+      return redirectError('github_token_failed');
     }
 
     const ghHeaders = {
@@ -370,30 +404,35 @@ authRoutes.get('/github/callback', async (c) => {
     ]);
 
     if (!profileRes.ok) {
-      return c.redirect('/?auth_error=github_profile_failed', 302);
+      return redirectError('github_profile_failed');
     }
 
     const profile = (await profileRes.json()) as GithubUserPayload;
     const githubId = String(profile.id || '').trim();
     const githubLogin = String(profile.login || '').trim();
     if (!githubId || !githubLogin) {
-      return c.redirect('/?auth_error=github_profile_failed', 302);
+      return redirectError('github_profile_failed');
     }
 
     let verifiedEmail = '';
     if (emailsRes.ok) {
       const emails = (await emailsRes.json()) as GithubEmailPayload[];
       if (Array.isArray(emails)) {
-        const primaryVerified = emails.find((e) => e.primary && e.verified && e.email);
-        const anyVerified = emails.find((e) => e.verified && e.email);
+        const primaryVerified = emails.find(
+          (e) =>
+            e.primary === true &&
+            e.verified === true &&
+            typeof e.email === 'string' &&
+            e.email.trim().length > 0
+        );
+        const anyVerified = emails.find(
+          (e) => e.verified === true && typeof e.email === 'string' && e.email.trim().length > 0
+        );
         verifiedEmail = (primaryVerified?.email || anyVerified?.email || '').trim().toLowerCase();
       }
     }
-    if (!verifiedEmail && profile.email) {
-      verifiedEmail = profile.email.trim().toLowerCase();
-    }
     if (!verifiedEmail) {
-      return c.redirect('/?auth_error=github_no_verified_email', 302);
+      return redirectError('github_no_verified_email');
     }
 
     const displayName = (profile.name || githubLogin).trim().slice(0, 80) || githubLogin;
@@ -420,12 +459,8 @@ authRoutes.get('/github/callback', async (c) => {
 
     let userId: string;
     if (existing) {
-      // Security policy: Admin accounts must sign in with email & password only
-      if (existing.role === 'admin') {
-        return c.redirect('/?auth_error=admin_password_only', 302);
-      }
       if (existing.is_active !== 1) {
-        return c.redirect('/?auth_error=account_disabled', 302);
+        return redirectError('account_disabled');
       }
 
       const nextProvider: AuthProvider =
@@ -455,7 +490,7 @@ authRoutes.get('/github/callback', async (c) => {
     const ipHash = await getClientIpHash(c);
     await issueSession(c, userId, ipHash);
 
-    return c.redirect('/?auth=github_ok', 302);
+    return redirectSuccess();
   } catch (err) {
     console.error(
       JSON.stringify({
@@ -464,7 +499,7 @@ authRoutes.get('/github/callback', async (c) => {
         error: err instanceof Error ? err.message : String(err),
       })
     );
-    return c.redirect('/?auth_error=github_failed', 302);
+    return redirectError('github_failed');
   }
 });
 

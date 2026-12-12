@@ -43,6 +43,17 @@ interface ParsedAdminHash {
 const VALID_CMS_TABS = new Set<CmsSubTab>(['problems', 'challenges', 'sources', 'site']);
 const VALID_RESEARCH_TABS = new Set<ResearchSubTab>(['compare', 'sources']);
 
+const GITHUB_AUTH_ERROR_MESSAGES: Record<string, string> = {
+  github_cancelled: 'GitHub sign-in was cancelled.',
+  github_state_mismatch: 'GitHub sign-in security check expired. Please try again.',
+  account_disabled: 'This account has been disabled. Please contact an administrator.',
+  github_no_verified_email:
+    'No verified email was found on your GitHub account. Please verify an email on GitHub or sign in with email and password.',
+  github_not_configured:
+    'GitHub OAuth is not configured on this deployment yet. Please sign in with email and password.',
+  github_failed: 'GitHub sign-in failed. Please try again.',
+};
+
 function parseAdminHash(): ParsedAdminHash {
   const raw = window.location.hash.replace(/^#\/?/, '');
   const fallback: ParsedAdminHash = {
@@ -78,6 +89,9 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
 
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [githubOAuthEnabled, setGithubOAuthEnabled] = useState(false);
+  const [initialAuthError, setInitialAuthError] = useState<string | null>(null);
+  const [githubAuthCompleted, setGithubAuthCompleted] = useState(false);
 
   const [section, setSection] = useState<AdminSection>(initialRoute.section);
   const [cmsTab, setCmsTab] = useState<CmsSubTab>(initialRoute.cmsTab);
@@ -186,17 +200,49 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  // Handle GitHub OAuth callback query parameters (?auth=github_ok or ?auth_error=...)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authStatus = params.get('auth');
+    const authError = params.get('auth_error');
+    if (!authStatus && !authError) return;
+
+    params.delete('auth');
+    params.delete('auth_error');
+    const remainingSearch = params.toString();
+    const cleanUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState(null, '', cleanUrl);
+
+    if (authStatus === 'github_ok') {
+      setGithubAuthCompleted(true);
+    } else if (authError) {
+      setInitialAuthError(
+        GITHUB_AUTH_ERROR_MESSAGES[authError] || 'GitHub sign-in failed. Please try again.'
+      );
+    }
+  }, []);
+
   useEffect(() => {
     authApi
       .me()
       .then((res) => {
+        setGithubOAuthEnabled(Boolean(res.github_oauth_enabled));
         if (res.authenticated && res.user) setUser(res.user);
       })
       .catch(() => {
         setUser(null);
+        setGithubOAuthEnabled(false);
       })
       .finally(() => setAuthChecked(true));
   }, []);
+
+  useEffect(() => {
+    if (!githubAuthCompleted || !authChecked) return;
+    setGithubAuthCompleted(false);
+    if (user && user.role === 'admin') {
+      setToast(`Signed in via GitHub as ${user.display_name}.`);
+    }
+  }, [githubAuthCompleted, authChecked, user]);
 
   const refreshWorkspace = useCallback(async () => {
     setLoadingData(true);
@@ -267,6 +313,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
 
   const handleLogout = async () => {
     await authApi.logout().catch(() => undefined);
+    setInitialAuthError(null);
     setUser(null);
     setQueue(null);
     setCrosswalk(null);
@@ -285,7 +332,17 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
   }
 
   if (!user) {
-    return <LoginPage onAuthenticated={(u) => setUser(u)} onGoPublic={() => onGoPublic()} />;
+    return (
+      <LoginPage
+        githubOAuthEnabled={githubOAuthEnabled}
+        initialError={initialAuthError}
+        onAuthenticated={(u) => {
+          setInitialAuthError(null);
+          setUser(u);
+        }}
+        onGoPublic={() => onGoPublic()}
+      />
+    );
   }
 
   if (user.role !== 'admin') {
