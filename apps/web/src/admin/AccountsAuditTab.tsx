@@ -12,6 +12,8 @@ export const AccountsAuditTab: React.FC<{
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'user'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
+  const [exportingBundle, setExportingBundle] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
@@ -58,6 +60,28 @@ export const AccountsAuditTab: React.FC<{
 
   const adminCount = users.filter((u) => u.role === 'admin').length;
   const standardUserCount = users.filter((u) => u.role === 'user').length;
+
+  const handleExportBundle = async () => {
+    setError(null);
+    setExportingBundle(true);
+    try {
+      const { blob, filename } = await adminApi.exportPublicBundle();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onNotify(`Exported full live public bundle JSON (${filename}).`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to export live public bundle.');
+    } finally {
+      setExportingBundle(false);
+    }
+  };
 
   const handleExportUsers = async (format: 'csv' | 'json') => {
     setError(null);
@@ -143,6 +167,29 @@ export const AccountsAuditTab: React.FC<{
     }
   };
 
+  const handleDeleteUser = async (target: AdminUserRecord) => {
+    const confirmed = window.confirm(
+      `Permanently delete user account?\n\n` +
+        `Name: ${target.display_name}\n` +
+        `Email: ${target.email}\n` +
+        `Role: ${target.role}\n` +
+        `Activity: ${target.proposal_count} proposal(s), ${target.review_count} review(s)\n\n` +
+        `WARNING: Deleting this account is permanent and cannot be undone. All active sessions will be revoked immediately and notifications will be deleted, while historical proposals, reviews, and editorial audit records will be preserved.`
+    );
+    if (!confirmed) return;
+    setError(null);
+    setDeletingId(target.id);
+    try {
+      await adminApi.deleteUser(target.id);
+      await loadData();
+      onNotify(`Permanently deleted account ${target.email}.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to delete account.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleChangeOwnPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwMsg(null);
@@ -160,6 +207,28 @@ export const AccountsAuditTab: React.FC<{
   return (
     <div className="ed-stack">
       {error && <div className="ed-notice is-accent">{error}</div>}
+
+      <section className="ed-panel ed-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <span className="ed-section-label">Live D1 Backup &amp; Offline Sync</span>
+          <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
+            Export Full Live Public Bundle JSON
+          </h2>
+          <p className="ed-small ed-muted" style={{ marginTop: '2px' }}>
+            Downloads all live Open Problems, Specific Challenges, Literature Sources, Site Copy,
+            and Runtime Settings directly from Cloudflare D1 as a single backup JSON file.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="ed-btn is-primary"
+          disabled={exportingBundle}
+          onClick={() => void handleExportBundle()}
+        >
+          <DownloadIcon size={14} />
+          <span>{exportingBundle ? 'Exporting…' : 'Export Live JSON Backup'}</span>
+        </button>
+      </section>
 
       <section className="ed-panel ed-stack" style={{ gap: '14px' }}>
         <div className="ed-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
@@ -362,6 +431,14 @@ export const AccountsAuditTab: React.FC<{
                             onClick={() => void handleToggleUser(u)}
                           >
                             {u.is_active ? 'Disable' : 'Enable'}
+                          </button>
+                          <button
+                            type="button"
+                            className="ed-btn is-del-outline is-sm"
+                            disabled={deletingId === u.id}
+                            onClick={() => void handleDeleteUser(u)}
+                          >
+                            {deletingId === u.id ? 'Deleting…' : 'Delete'}
                           </button>
                         </>
                       )}

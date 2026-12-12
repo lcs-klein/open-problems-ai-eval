@@ -1172,3 +1172,65 @@ adminRoutes.patch('/users/:id', requireAdmin, async (c) => {
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, id, temporary_password: tempPassword });
 });
+
+adminRoutes.delete('/users/:id', requireAdmin, async (c) => {
+  const actor = c.get('user')!;
+  const id = c.req.param('id');
+
+  const target = await c.env.DB.prepare(
+    'SELECT id, email, display_name, role, auth_provider, is_active FROM users WHERE id = ?'
+  )
+    .bind(id)
+    .first<{
+      id: string;
+      email: string;
+      display_name: string;
+      role: UserRole;
+      auth_provider: AuthProvider;
+      is_active: number;
+    }>();
+  if (!target) return c.json({ error: 'User not found.' }, 404);
+
+  if (id === actor.id) {
+    return c.json({ error: 'You cannot delete your own admin account.' }, 400);
+  }
+
+  if (target.role === 'admin' && target.is_active === 1) {
+    const activeAdmins = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND is_active = 1"
+    ).first<{ cnt: number }>();
+    if (Number(activeAdmins?.cnt ?? 0) <= 1) {
+      return c.json(
+        { error: 'Cannot delete the last remaining active administrator account.' },
+        400
+      );
+    }
+  }
+
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM user_notifications WHERE user_id = ?').bind(id),
+    c.env.DB.prepare('UPDATE proposals SET submitter_user_id = NULL WHERE submitter_user_id = ?').bind(id),
+    c.env.DB.prepare('UPDATE peer_reviews SET submitter_user_id = NULL WHERE submitter_user_id = ?').bind(id),
+    c.env.DB.prepare(
+      'UPDATE collective_decisions SET moderator_user_id = NULL WHERE moderator_user_id = ?'
+    ).bind(id),
+    c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id),
+    buildAuditInsert(c.env.DB, {
+      actor,
+      action: 'user.delete',
+      entityType: 'user',
+      entityId: id,
+      before: {
+        email: target.email,
+        display_name: target.display_name,
+        role: target.role,
+        auth_provider: target.auth_provider,
+        is_active: target.is_active === 1,
+      },
+      reason: 'Admin permanently deleted user account',
+    }),
+  ]);
+
+  return c.json({ ok: true, id });
+});

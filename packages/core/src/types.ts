@@ -188,6 +188,7 @@ export type SiteCopyOverrides = Record<string, SiteCopyEntry>;
 
 export interface SiteSettings {
   visible_tabs: PublicTabId[];
+  show_admin_research_tab?: boolean;
   external_links: {
     research_agenda_url: string;
     main_site_url: string;

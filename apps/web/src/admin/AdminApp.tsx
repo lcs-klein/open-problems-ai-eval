@@ -7,7 +7,6 @@ import type {
   InternalCrosswalkResponse,
   ModerationQueueResponse,
   OpenProblem,
-  ReleaseRecord,
   SpecificChallenge,
   StoredProposal,
 } from '@opae/core';
@@ -22,32 +21,27 @@ import {
 import { CompareTab } from '../../../internal/src/CompareTab';
 import { ApiError, adminApi, authApi, internalApi } from '../api/client';
 import { AccountsAuditTab } from './AccountsAuditTab';
-import { AgendaMetaRulesTab } from './AgendaMetaRulesTab';
 import { ChallengesCmsTab } from './ChallengesCmsTab';
 import { ForcePasswordChangeModal, LoginPage } from './LoginPage';
 import { ModerationQueueTab } from './ModerationQueueTab';
 import { OnlineInternalSourcesTab } from './OnlineInternalSourcesTab';
 import { ProblemsCmsTab } from './ProblemsCmsTab';
-import { ReleasesTab } from './ReleasesTab';
 import { SiteCopySettingsTab } from './SiteCopySettingsTab';
 import { SourcesCmsTab } from './SourcesCmsTab';
 
 export type AdminSection = 'cms' | 'moderation' | 'research' | 'system';
-export type CmsSubTab = 'problems' | 'challenges' | 'sources' | 'site' | 'rules';
+export type CmsSubTab = 'problems' | 'challenges' | 'sources' | 'site';
 export type ResearchSubTab = 'compare' | 'sources';
-export type SystemSubTab = 'releases' | 'team';
 
 interface ParsedAdminHash {
   section: AdminSection;
   cmsTab: CmsSubTab;
   researchTab: ResearchSubTab;
-  systemTab: SystemSubTab;
   itemId?: string;
 }
 
-const VALID_CMS_TABS = new Set<CmsSubTab>(['problems', 'challenges', 'sources', 'site', 'rules']);
+const VALID_CMS_TABS = new Set<CmsSubTab>(['problems', 'challenges', 'sources', 'site']);
 const VALID_RESEARCH_TABS = new Set<ResearchSubTab>(['compare', 'sources']);
-const VALID_SYSTEM_TABS = new Set<SystemSubTab>(['releases', 'team']);
 
 function parseAdminHash(): ParsedAdminHash {
   const raw = window.location.hash.replace(/^#\/?/, '');
@@ -55,7 +49,6 @@ function parseAdminHash(): ParsedAdminHash {
     section: 'cms',
     cmsTab: 'problems',
     researchTab: 'compare',
-    systemTab: 'releases',
   };
   if (!raw) return fallback;
   const parts = raw.split('/').map((s) => decodeURIComponent(s));
@@ -75,10 +68,7 @@ function parseAdminHash(): ParsedAdminHash {
     return { ...fallback, section: 'research', researchTab, itemId };
   }
   if (sec === 'system') {
-    const systemTab = VALID_SYSTEM_TABS.has(sub as SystemSubTab)
-      ? (sub as SystemSubTab)
-      : 'releases';
-    return { ...fallback, section: 'system', systemTab, itemId };
+    return { ...fallback, section: 'system', itemId };
   }
   return fallback;
 }
@@ -92,11 +82,9 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
   const [section, setSection] = useState<AdminSection>(initialRoute.section);
   const [cmsTab, setCmsTab] = useState<CmsSubTab>(initialRoute.cmsTab);
   const [researchTab, setResearchTab] = useState<ResearchSubTab>(initialRoute.researchTab);
-  const [systemTab, setSystemTab] = useState<SystemSubTab>(initialRoute.systemTab);
 
   const [queue, setQueue] = useState<ModerationQueueResponse | null>(null);
   const [crosswalk, setCrosswalk] = useState<InternalCrosswalkResponse['bundle'] | null>(null);
-  const [releases, setReleases] = useState<ReleaseRecord[]>([]);
   const [adminProblems, setAdminProblems] = useState<OpenProblem[]>([]);
   const [adminChallenges, setAdminChallenges] = useState<SpecificChallenge[]>([]);
   const [adminReferences, setAdminReferences] = useState<AdminReferenceRecord[]>([]);
@@ -139,6 +127,8 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
   );
   const [toast, setToast] = useState<string | null>(null);
 
+  const showResearchTab = Boolean(siteConfig?.site_settings?.show_admin_research_tab);
+
   const syncAdminHash = useCallback(
     (nextSection: AdminSection, sub?: string, itemId?: string) => {
       const segs = [nextSection, ...(sub ? [sub] : []), ...(itemId ? [encodeURIComponent(itemId)] : [])];
@@ -152,17 +142,31 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
 
   const navigateSection = useCallback(
     (nextSection: AdminSection) => {
+      if (nextSection === 'research' && !showResearchTab) {
+        setSection('cms');
+        setCmsTab('problems');
+        syncAdminHash('cms', 'problems');
+        return;
+      }
       if (window.scrollY > 90) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
       setSection(nextSection);
       if (nextSection === 'cms') syncAdminHash('cms', cmsTab);
       else if (nextSection === 'research') syncAdminHash('research', researchTab);
-      else if (nextSection === 'system') syncAdminHash('system', systemTab);
+      else if (nextSection === 'system') syncAdminHash('system');
       else syncAdminHash('moderation');
     },
-    [cmsTab, researchTab, systemTab, syncAdminHash]
+    [cmsTab, researchTab, showResearchTab, syncAdminHash]
   );
+
+  useEffect(() => {
+    if (siteConfig && !showResearchTab && section === 'research') {
+      setSection('cms');
+      setCmsTab('problems');
+      syncAdminHash('cms', 'problems');
+    }
+  }, [siteConfig, showResearchTab, section, syncAdminHash]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -170,7 +174,6 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
       setSection(parsed.section);
       setCmsTab(parsed.cmsTab);
       setResearchTab(parsed.researchTab);
-      setSystemTab(parsed.systemTab);
       if (parsed.section === 'cms' && parsed.cmsTab === 'problems' && parsed.itemId) {
         setProblemFocusRequest({ id: parsed.itemId, nonce: Date.now() });
       } else if (parsed.section === 'cms' && parsed.cmsTab === 'challenges' && parsed.itemId) {
@@ -199,10 +202,9 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
     setLoadingData(true);
     setDataError(null);
     try {
-      const [qRes, cRes, rRes, pRes, chRes, refRes, cfgRes] = await Promise.all([
+      const [qRes, cRes, pRes, chRes, refRes, cfgRes] = await Promise.all([
         adminApi.getQueue(),
         internalApi.getCrosswalk(),
-        adminApi.getReleases(),
         adminApi.getProblems(),
         adminApi.getChallenges(),
         adminApi.getReferences(),
@@ -210,7 +212,6 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
       ]);
       setQueue(qRes);
       setCrosswalk(cRes.bundle);
-      setReleases(rRes.releases);
       setAdminProblems(pRes.problems);
       setAdminChallenges(chRes.challenges);
       setAdminReferences(refRes.references);
@@ -346,8 +347,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
     );
   }
 
-  const pendingTotal =
-    (queue?.counts.pending_proposals ?? 0) + (queue?.counts.pending_reviews ?? 0);
+  const pendingTotal = queue?.counts.pending_proposals ?? 0;
   const approvedManualCount = queue?.counts.approved_manual_proposals ?? 0;
   const moderationBadgeCount = pendingTotal + approvedManualCount;
   const activeProblemCount = adminProblems.filter((p) => (p.status ?? 'active') === 'active').length;
@@ -358,17 +358,27 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
       if (cmsTab === 'problems') return 'Open Problems Full-Field CMS';
       if (cmsTab === 'challenges') return 'Specific Challenges CMS';
       if (cmsTab === 'sources') return 'Literature Sources CMS';
-      if (cmsTab === 'site') return 'Page Copy, Bilingual Overrides & Visibility Controls';
-      return 'Project Metadata, Terminology Rules & Replay Kits';
+      return 'Navigation Visibility, External Links & Announcement Banner';
     }
     if (section === 'moderation') return 'Community Moderation & One-Click Publishing';
-    if (section === 'research') {
+    if (section === 'research' && showResearchTab) {
       if (researchTab === 'compare') return 'Manuscript Crosswalk & Live Agenda';
       return 'Unredacted Internal Evidence Corpus';
     }
-    if (systemTab === 'releases') return 'Version Snapshots, Full-Site Rollback & JSON Export';
-    return 'Team Accounts & Immutable Audit Log';
+    return 'Team Accounts, Backup & Immutable Audit Log';
   })();
+
+  const primaryNavItems: Array<[AdminSection, string]> = [
+    ['cms', 'Content CMS'],
+    [
+      'moderation',
+      moderationBadgeCount > 0 ? `Moderation (${moderationBadgeCount})` : 'Moderation',
+    ],
+    ...(showResearchTab
+      ? ([['research', 'Research & Corpus']] as Array<[AdminSection, string]>)
+      : []),
+    ['system', 'Users & Audit Log'],
+  ];
 
   return (
     <div className="ed-shell">
@@ -393,17 +403,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
             ariaLabel="Admin workbench primary sections"
             activeKey={section}
           >
-            {(
-              [
-                ['cms', 'Content CMS'],
-                [
-                  'moderation',
-                  moderationBadgeCount > 0 ? `Moderation (${moderationBadgeCount})` : 'Moderation',
-                ],
-                ['research', 'Research & Corpus'],
-                ['system', 'Releases & System'],
-              ] as Array<[AdminSection, string]>
-            ).map(([id, label]) => (
+            {primaryNavItems.map(([id, label]) => (
               <button
                 key={id}
                 type="button"
@@ -488,8 +488,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                       ['problems', `Open Problems (${activeProblemCount})`, 'Full-field CRUD, ordering & ZH'],
                       ['challenges', `Challenges (${activeChallengeCount})`, 'Tier 3 entries & evidence'],
                       ['sources', `Sources (${adminReferences.length})`, 'Literature & Table 2'],
-                      ['site', 'Page Copy & Switches', 'Hero, notices, EN/ZH & tabs'],
-                      ['rules', 'Project & Rules', 'Metadata & terminology'],
+                      ['site', 'Site Switches', 'Nav visibility, links & banner'],
                     ] as Array<[CmsSubTab, string, string]>
                   ).map(([id, title, desc]) => (
                     <button
@@ -510,7 +509,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                 </SlidingSubtabs>
               )}
 
-              {section === 'research' && (
+              {section === 'research' && showResearchTab && (
                 <SlidingSubtabs ariaLabel="Research & corpus sub-navigation" activeKey={researchTab}>
                   {(
                     [
@@ -536,34 +535,8 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                 </SlidingSubtabs>
               )}
 
-              {section === 'system' && (
-                <SlidingSubtabs ariaLabel="Releases and system sub-navigation" activeKey={systemTab}>
-                  {(
-                    [
-                      ['releases', `Releases & Backup (${releases.length})`, 'Snapshots, rollback & JSON export'],
-                      ['team', 'Users & Audit Log', 'Accounts & immutable history'],
-                    ] as Array<[SystemSubTab, string, string]>
-                  ).map(([id, title, desc]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className="ed-subtab-btn"
-                      role="tab"
-                      aria-selected={systemTab === id}
-                      onClick={() => {
-                        setSystemTab(id);
-                        syncAdminHash('system', id);
-                      }}
-                    >
-                      <span className="ed-subtab-title">{title}</span>
-                      <span className="ed-subtab-desc">{desc}</span>
-                    </button>
-                  ))}
-                </SlidingSubtabs>
-              )}
-
               {/* Active Stage Content */}
-              <div key={`${section}-${cmsTab}-${researchTab}-${systemTab}`} className="ed-tab-stage">
+              <div key={`${section}-${cmsTab}-${researchTab}`} className="ed-tab-stage">
                 {section === 'cms' && cmsTab === 'problems' && (
                   <ProblemsCmsTab
                     problems={adminProblems}
@@ -607,15 +580,6 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                 {section === 'cms' && cmsTab === 'site' && (
                   <SiteCopySettingsTab
                     siteSettings={siteConfig.site_settings}
-                    siteCopy={siteConfig.site_copy}
-                    onRefresh={refreshWorkspace}
-                    onNotify={setToast}
-                  />
-                )}
-
-                {section === 'cms' && cmsTab === 'rules' && (
-                  <AgendaMetaRulesTab
-                    siteConfig={siteConfig}
                     onRefresh={refreshWorkspace}
                     onNotify={setToast}
                   />
@@ -663,7 +627,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                   />
                 )}
 
-                {section === 'research' && researchTab === 'compare' && (
+                {section === 'research' && showResearchTab && researchTab === 'compare' && (
                   <CompareTab
                     bundle={compatInternalBundle}
                     problems={crosswalk.open_problems}
@@ -681,7 +645,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                   />
                 )}
 
-                {section === 'research' && researchTab === 'sources' && (
+                {section === 'research' && showResearchTab && researchTab === 'sources' && (
                   <OnlineInternalSourcesTab
                     counts={{
                       experts: crosswalk.experts.length,
@@ -699,17 +663,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
                   />
                 )}
 
-                {section === 'system' && systemTab === 'releases' && (
-                  <ReleasesTab
-                    user={user}
-                    releases={releases}
-                    activeProblemCount={activeProblemCount}
-                    onRefresh={refreshWorkspace}
-                    onNotify={setToast}
-                  />
-                )}
-
-                {section === 'system' && systemTab === 'team' && (
+                {section === 'system' && (
                   <AccountsAuditTab user={user} onNotify={setToast} />
                 )}
               </div>

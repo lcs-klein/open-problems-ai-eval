@@ -9,6 +9,7 @@ import {
   type PublicBootstrapResponse,
   type PublicBundle,
   type ReferenceItem,
+  type SiteSettings,
 } from '@opae/core';
 import type { AppEnv } from '../env';
 import { requireAuth } from '../middleware/auth';
@@ -169,7 +170,12 @@ publicRoutes.get('/bootstrap', async (c) => {
       ? metaMap.current_version
       : 'screening-2026-11-11-v1');
 
-  const siteSettings = normalizeSiteSettings(metaMap.site_settings);
+  const normalizedSettings = normalizeSiteSettings(metaMap.site_settings);
+  const siteSettings: SiteSettings = {
+    visible_tabs: normalizedSettings.visible_tabs,
+    external_links: normalizedSettings.external_links,
+    announcement_banner: normalizedSettings.announcement_banner,
+  };
 
   const bundle: PublicBundle = {
     schema_version: Number(metaMap.schema_version ?? 2),

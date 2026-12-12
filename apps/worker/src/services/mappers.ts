@@ -34,6 +34,7 @@ export const ALL_PUBLIC_TABS: PublicTabId[] = [
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   visible_tabs: ['problems', 'challenges', 'sources'],
+  show_admin_research_tab: false,
   external_links: {
     research_agenda_url: 'https://ai-evaluation.org/research-agenda',
     main_site_url: 'https://ai-evaluation.org/research-agenda',
@@ -93,6 +94,7 @@ export function normalizeSiteSettings(raw: unknown): SiteSettings {
 
   return {
     visible_tabs: visibleTabs,
+    show_admin_research_tab: Boolean(obj.show_admin_research_tab),
     external_links: {
       research_agenda_url:
         typeof obj.external_links?.research_agenda_url === 'string' &&

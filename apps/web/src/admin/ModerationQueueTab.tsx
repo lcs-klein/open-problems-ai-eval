@@ -126,7 +126,6 @@ export const ModerationQueueTab: React.FC<{
   const [queueFilter, setQueueFilter] = useState<'pending' | 'approved_manual' | 'needs_revision'>(
     'pending'
   );
-  const [reviewScope, setReviewScope] = useState<'pending' | 'all'>('pending');
   const [processedStatusFilter, setProcessedStatusFilter] = useState<ProcessedStatusFilter>('all');
   const [processedSearch, setProcessedSearch] = useState('');
 
@@ -230,45 +229,18 @@ export const ModerationQueueTab: React.FC<{
     }
   };
 
-  const handleModerateReview = async (id: string, status: 'approved' | 'rejected' | 'spam') => {
-    let notes: string | undefined;
-    if (status === 'rejected') {
-      const input = window.prompt('Optional rejection reason / feedback (sent to reviewer inbox):');
-      if (input === null) return;
-      notes = input.trim() || undefined;
-    }
-    setBusyId(id);
-    try {
-      await adminApi.moderateReview(id, status, notes);
-      await onRefresh();
-      onNotify(
-        status === 'approved'
-          ? `Peer review ${id} approved and published live.`
-          : `Peer review ${id} marked ${status}.`
-      );
-    } catch (err) {
-      onNotify(err instanceof ApiError ? err.message : 'Failed to moderate review.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleHardDelete = async (kind: 'proposal' | 'review', id: string) => {
-    if (!window.confirm(`Permanently delete ${kind} ${id}? This is logged in the audit trail.`)) {
+  const handleHardDelete = async (id: string) => {
+    if (!window.confirm(`Permanently delete proposal ${id}? This is logged in the audit trail.`)) {
       return;
     }
     setBusyId(id);
     try {
-      if (kind === 'proposal') {
-        await adminApi.deleteProposal(id);
-        if (activeDetail?.id === id) {
-          closeDetailDrawer();
-        }
-      } else {
-        await adminApi.deleteReview(id);
+      await adminApi.deleteProposal(id);
+      if (activeDetail?.id === id) {
+        closeDetailDrawer();
       }
       await onRefresh();
-      onNotify(`Deleted ${kind} ${id}.`);
+      onNotify(`Deleted proposal ${id}.`);
     } catch (err) {
       onNotify(err instanceof ApiError ? err.message : 'Delete failed.');
     } finally {
@@ -279,14 +251,6 @@ export const ModerationQueueTab: React.FC<{
   const activeQueueProposals = useMemo(
     () => queue.proposals.filter((p) => p.moderation_status === queueFilter),
     [queue.proposals, queueFilter]
-  );
-
-  const visibleReviews = useMemo(
-    () =>
-      reviewScope === 'all'
-        ? queue.reviews
-        : queue.reviews.filter((r) => r.moderation_status === 'pending'),
-    [queue.reviews, reviewScope]
   );
 
   const approvedManualCount = useMemo(
@@ -364,7 +328,7 @@ export const ModerationQueueTab: React.FC<{
             aria-pressed={queueFilter === 'pending'}
             onClick={() => setQueueFilter('pending')}
           >
-            Pending Review ({queue.counts.pending_proposals + queue.counts.pending_reviews})
+            Pending Review ({queue.counts.pending_proposals})
           </button>
           <button
             type="button"
@@ -497,7 +461,7 @@ export const ModerationQueueTab: React.FC<{
                             className="ed-btn is-ghost is-sm"
                             title="Admin delete"
                             disabled={busyId === p.id}
-                            onClick={() => void handleHardDelete('proposal', p.id)}
+                            onClick={() => void handleHardDelete(p.id)}
                           >
                             <TrashIcon size={13} />
                           </button>
@@ -549,110 +513,7 @@ export const ModerationQueueTab: React.FC<{
         </section>
       </div>
 
-      {/* 2. Community Peer Reviews */}
-      <section className="ed-panel ed-stack" style={{ gap: '12px' }}>
-        <div className="ed-between" style={{ flexWrap: 'wrap', gap: '10px' }}>
-          <h2 className="ed-panel-title">
-            Community Peer Reviews ({visibleReviews.length})
-          </h2>
-          <div className="ed-chip-row">
-            <button
-              type="button"
-              className="ed-chip"
-              aria-pressed={reviewScope === 'pending'}
-              onClick={() => setReviewScope('pending')}
-            >
-              Pending ({queue.counts.pending_reviews})
-            </button>
-            <button
-              type="button"
-              className="ed-chip"
-              aria-pressed={reviewScope === 'all'}
-              onClick={() => setReviewScope('all')}
-            >
-              All History ({queue.counts.total_reviews})
-            </button>
-          </div>
-        </div>
-
-        {visibleReviews.length === 0 ? (
-          <div className="ed-empty">
-            {reviewScope === 'pending'
-              ? 'No peer reviews in the "pending" queue.'
-              : 'No peer reviews recorded yet.'}
-          </div>
-        ) : (
-          <div className="ed-card-list">
-            {visibleReviews.map((r) => (
-              <div key={r.id} className="ed-lineage-box" style={{ gap: '8px' }}>
-                <div className="ed-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                  <div className="ed-inline" style={{ flexWrap: 'wrap' }}>
-                    <span className="ed-mono ed-code">{r.id}</span>
-                    <span
-                      className={`ed-tag ${
-                        r.moderation_status === 'approved'
-                          ? 'is-add'
-                          : r.moderation_status === 'pending'
-                            ? 'is-accent'
-                            : 'is-del'
-                      }`}
-                    >
-                      {r.moderation_status}
-                    </span>
-                    <span className="ed-tag is-ink ed-mono">{r.target_id}</span>
-                    <span className="ed-tag">{r.stance}</span>
-                    <strong className="ed-small">{r.reviewer_name}</strong>
-                    <span className="ed-small ed-faint ed-mono">{r.created_at.slice(0, 10)}</span>
-                  </div>
-
-                  <div className="ed-inline">
-                    {r.moderation_status !== 'approved' && (
-                      <button
-                        type="button"
-                        className="ed-btn is-primary is-sm"
-                        disabled={busyId === r.id}
-                        onClick={() => void handleModerateReview(r.id, 'approved')}
-                      >
-                        <CheckIcon size={13} />
-                        <span>Approve &amp; Publish</span>
-                      </button>
-                    )}
-                    {r.moderation_status === 'pending' && (
-                      <button
-                        type="button"
-                        className="ed-btn is-del-outline is-sm"
-                        disabled={busyId === r.id}
-                        onClick={() => void handleModerateReview(r.id, 'rejected')}
-                      >
-                        Reject
-                      </button>
-                    )}
-                    {user.role === 'admin' && (
-                      <button
-                        type="button"
-                        className="ed-btn is-ghost is-sm"
-                        disabled={busyId === r.id}
-                        onClick={() => void handleHardDelete('review', r.id)}
-                      >
-                        <TrashIcon size={13} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <p className="ed-small ed-muted">{r.summary}</p>
-                {r.reviewed_by_name && (
-                  <div className="ed-small ed-faint">
-                    Reviewed by <strong>{r.reviewed_by_name}</strong> ({formatUtcTimestamp(r.reviewed_at)})
-                    {r.review_notes ? ` · ${r.review_notes}` : ''}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* 3. Processed Proposals (Always Visible Archive & Audit History) */}
+      {/* 2. Processed Proposals (Always Visible Archive & Audit History) */}
       <section className="ed-panel ed-stack" style={{ gap: '12px' }}>
         <div className="ed-between" style={{ flexWrap: 'wrap', gap: '10px' }}>
           <div>
@@ -1285,7 +1146,7 @@ export const ModerationQueueTab: React.FC<{
                       type="button"
                       className="ed-btn is-del-outline is-sm"
                       disabled={busyId === detailProposal.id}
-                      onClick={() => void handleHardDelete('proposal', detailProposal.id)}
+                      onClick={() => void handleHardDelete(detailProposal.id)}
                     >
                       <TrashIcon size={13} />
                       <span>Delete</span>

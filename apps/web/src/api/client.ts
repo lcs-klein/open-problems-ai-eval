@@ -319,6 +319,10 @@ export const adminApi = {
       `/api/admin/users/${encodeURIComponent(id)}`,
       { method: 'PATCH', body: JSON.stringify(body) }
     ),
+  deleteUser: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };
 
 export const internalApi = {

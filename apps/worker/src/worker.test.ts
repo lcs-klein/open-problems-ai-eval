@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: typeof DatabaseSyncType };
 import type {
+  AdminSiteConfigResponse,
   AuthMeResponse,
   ModerationQueueResponse,
   MyProposalsResponse,
@@ -1863,5 +1864,400 @@ describe('OPAE Worker API integration', () => {
     const notif = notifPayload.notifications.find((n) => n.proposal_id === addPropId);
     expect(notif?.body).toContain('approved and published live');
     expect(notif?.body).not.toContain('Moderator notes:');
+  });
+
+  it('supports DELETE /api/admin/users/:id with self/last-admin guards, cleanup, history preservation, and audit log', async () => {
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+    const secondAdminCookie = await loginAs('mod@test.org', 'ModPass12345!');
+    const userCookie = await loginAs('user@test.org', 'UserPass1234!');
+
+    // Regular user cannot call DELETE /api/admin/users/:id
+    const forbiddenRes = await app.request(
+      'https://example.workers.dev/api/admin/users/USR-ADMIN',
+      {
+        method: 'DELETE',
+        headers: { Cookie: userCookie, Origin: 'https://example.workers.dev' },
+      },
+      env
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    // 404 on unknown user
+    const missingRes = await app.request(
+      'https://example.workers.dev/api/admin/users/USR-UNKNOWN-999',
+      {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie, Origin: 'https://example.workers.dev' },
+      },
+      env
+    );
+    expect(missingRes.status).toBe(404);
+
+    // Guard 1: blocking self-deletion (400)
+    const selfDelRes = await app.request(
+      'https://example.workers.dev/api/admin/users/USR-ADMIN',
+      {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie, Origin: 'https://example.workers.dev' },
+      },
+      env
+    );
+    expect(selfDelRes.status).toBe(400);
+    expect(((await selfDelRes.json()) as { error: string }).error).toContain(
+      'You cannot delete your own admin account.'
+    );
+
+    // Regular user submits a proposal and a peer review; second admin rejects proposal with public decision
+    // so the user receives a notification and the second admin owns a collective_decisions row.
+    const propRes = await app.request(
+      'https://example.workers.dev/api/public/proposals',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: userCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          turnstile_token: 'dev-turnstile-bypass',
+          proposal_type: 'revise',
+          target_problem_ids: ['C.F1a'],
+          category: 'F',
+          proposed_title: 'Historical Proposal Before Account Deletion',
+          proposed_description: 'Clarifies evaluation capabilities framing.',
+          what_changed: 'Refines framing',
+          why_changed: 'Improves precision for benchmark authors.',
+          is_original_synthesis: true,
+          coi_statement: 'None declared',
+          proposer_name: 'Dr. Community',
+        }),
+      },
+      env
+    );
+    expect(propRes.status).toBe(201);
+    const { id: propId } = (await propRes.json()) as { id: string };
+
+    const revRes = await app.request(
+      'https://example.workers.dev/api/public/reviews',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: userCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          turnstile_token: 'dev-turnstile-bypass',
+          target_id: 'C.F1a',
+          reviewer_name: 'Dr. Community',
+          stance: 'support',
+          summary: 'Strong problem definition worth keeping in the agenda.',
+        }),
+      },
+      env
+    );
+    expect(revRes.status).toBe(201);
+    const { id: revId } = (await revRes.json()) as { id: string };
+
+    const decRes = await app.request(
+      `https://example.workers.dev/api/admin/proposals/${propId}/decide`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: secondAdminCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          status: 'deferred',
+          rationale: 'Deferring to next consensus round for broader input.',
+          record_public_decision: true,
+        }),
+      },
+      env
+    );
+    expect(decRes.status).toBe(200);
+    const { decision_id: decisionId } = (await decRes.json()) as { decision_id: string };
+    expect(decisionId).toBeTruthy();
+
+    // Confirm user has active session and notification prior to deletion
+    const preSessions = await env.DB.prepare(
+      'SELECT COUNT(*) AS cnt FROM sessions WHERE user_id = ?'
+    )
+      .bind('USR-REGULAR')
+      .first<{ cnt: number }>();
+    const preNotifs = await env.DB.prepare(
+      'SELECT COUNT(*) AS cnt FROM user_notifications WHERE user_id = ?'
+    )
+      .bind('USR-REGULAR')
+      .first<{ cnt: number }>();
+    expect(Number(preSessions?.cnt ?? 0)).toBeGreaterThan(0);
+    expect(Number(preNotifs?.cnt ?? 0)).toBeGreaterThan(0);
+
+    // Delete regular user
+    const delUserRes = await app.request(
+      'https://example.workers.dev/api/admin/users/USR-REGULAR',
+      {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie, Origin: 'https://example.workers.dev' },
+      },
+      env
+    );
+    expect(delUserRes.status).toBe(200);
+    expect(await delUserRes.json()).toEqual({ ok: true, id: 'USR-REGULAR' });
+
+    // User, sessions, and notifications are removed; old cookie is no longer authenticated
+    expect(
+      await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind('USR-REGULAR').first()
+    ).toBeNull();
+    expect(
+      Number(
+        (
+          await env.DB.prepare('SELECT COUNT(*) AS cnt FROM sessions WHERE user_id = ?')
+            .bind('USR-REGULAR')
+            .first<{ cnt: number }>()
+        )?.cnt ?? 0
+      )
+    ).toBe(0);
+    expect(
+      Number(
+        (
+          await env.DB.prepare('SELECT COUNT(*) AS cnt FROM user_notifications WHERE user_id = ?')
+            .bind('USR-REGULAR')
+            .first<{ cnt: number }>()
+        )?.cnt ?? 0
+      )
+    ).toBe(0);
+    const meAfterDel = (await (
+      await app.request('https://example.workers.dev/api/auth/me', { headers: { Cookie: userCookie } }, env)
+    ).json()) as AuthMeResponse;
+    expect(meAfterDel.authenticated).toBe(false);
+
+    // Historical proposal and peer review are preserved with submitter_user_id = NULL
+    const preservedProp = await env.DB.prepare(
+      'SELECT id, proposer_name, submitter_user_id FROM proposals WHERE id = ?'
+    )
+      .bind(propId)
+      .first<{ id: string; proposer_name: string; submitter_user_id: string | null }>();
+    expect(preservedProp?.id).toBe(propId);
+    expect(preservedProp?.proposer_name).toBe('Dr. Community');
+    expect(preservedProp?.submitter_user_id).toBeNull();
+
+    const preservedRev = await env.DB.prepare(
+      'SELECT id, reviewer_name, submitter_user_id FROM peer_reviews WHERE id = ?'
+    )
+      .bind(revId)
+      .first<{ id: string; reviewer_name: string; submitter_user_id: string | null }>();
+    expect(preservedRev?.id).toBe(revId);
+    expect(preservedRev?.submitter_user_id).toBeNull();
+
+    // Audit log written with user.delete and before snapshot
+    const auditRow = await env.DB.prepare(
+      "SELECT action, entity_type, entity_id, before_json, reason FROM audit_logs WHERE action = 'user.delete' AND entity_id = ?"
+    )
+      .bind('USR-REGULAR')
+      .first<{
+        action: string;
+        entity_type: string;
+        entity_id: string;
+        before_json: string;
+        reason: string;
+      }>();
+    expect(auditRow?.action).toBe('user.delete');
+    expect(auditRow?.entity_type).toBe('user');
+    expect(auditRow?.reason).toBe('Admin permanently deleted user account');
+    const beforeParsed = JSON.parse(auditRow!.before_json) as Record<string, unknown>;
+    expect(beforeParsed).toEqual({
+      email: 'user@test.org',
+      display_name: 'Dr. Community',
+      role: 'user',
+      auth_provider: 'email',
+      is_active: true,
+    });
+
+    // Guard 2: blocking deletion of the last active administrator account (400)
+    const origPrepare = env.DB.prepare.bind(env.DB);
+    const prepareSpy = vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
+      if (sql.includes("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND is_active = 1")) {
+        return {
+          first: async () => ({ cnt: 1 }),
+        } as unknown as D1PreparedStatement;
+      }
+      return origPrepare(sql);
+    });
+    const lastAdminBlockedRes = await app.request(
+      'https://example.workers.dev/api/admin/users/USR-LEGACY-MOD',
+      {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie, Origin: 'https://example.workers.dev' },
+      },
+      env
+    );
+    prepareSpy.mockRestore();
+    expect(lastAdminBlockedRes.status).toBe(400);
+    expect(((await lastAdminBlockedRes.json()) as { error: string }).error).toContain(
+      'Cannot delete the last remaining active administrator account.'
+    );
+    expect(
+      await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind('USR-LEGACY-MOD').first()
+    ).not.toBeNull();
+
+    // Deleting another active admin succeeds when >= 2 active admins exist
+    const delSecondAdminRes = await app.request(
+      'https://example.workers.dev/api/admin/users/USR-LEGACY-MOD',
+      {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie, Origin: 'https://example.workers.dev' },
+      },
+      env
+    );
+    expect(delSecondAdminRes.status).toBe(200);
+    expect(await delSecondAdminRes.json()).toEqual({ ok: true, id: 'USR-LEGACY-MOD' });
+
+    expect(
+      await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind('USR-LEGACY-MOD').first()
+    ).toBeNull();
+    const preservedDec = await env.DB.prepare(
+      'SELECT id, moderator_user_id, moderator_name FROM collective_decisions WHERE id = ?'
+    )
+      .bind(decisionId)
+      .first<{ id: string; moderator_user_id: string | null; moderator_name: string }>();
+    expect(preservedDec?.id).toBe(decisionId);
+    expect(preservedDec?.moderator_name).toBe('Legacy Co-Author');
+    expect(preservedDec?.moderator_user_id).toBeNull();
+
+    // Now only USR-ADMIN remains active; self-deletion is still blocked with 400
+    const selfStillBlocked = await app.request(
+      'https://example.workers.dev/api/admin/users/USR-ADMIN',
+      {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie, Origin: 'https://example.workers.dev' },
+      },
+      env
+    );
+    expect(selfStillBlocked.status).toBe(400);
+  });
+
+  it('defaults site_settings.show_admin_research_tab to false, toggles via admin site-config, and omits it from public bootstrap', async () => {
+    const adminCookie = await loginAs('admin@test.org', 'AdminPass1234!');
+
+    // 1. Default when no site_settings row exists yet
+    const initCfgRes = await app.request(
+      'https://example.workers.dev/api/admin/site-config',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(initCfgRes.status).toBe(200);
+    const initCfg = (await initCfgRes.json()) as AdminSiteConfigResponse;
+    expect(initCfg.site_settings.show_admin_research_tab).toBe(false);
+
+    // Existing D1 row without show_admin_research_tab also normalizes to false
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO agenda_meta (key, value_json, updated_at) VALUES ('site_settings', ?, ?)"
+    )
+      .bind(
+        JSON.stringify({
+          visible_tabs: ['problems', 'challenges'],
+          external_links: {
+            research_agenda_url: 'https://ai-evaluation.org/research-agenda',
+            main_site_url: 'https://ai-evaluation.org/research-agenda',
+          },
+          announcement_banner: { enabled: false, text_en: '', text_zh: '' },
+        }),
+        new Date().toISOString()
+      )
+      .run();
+
+    const legacyCfgRes = await app.request(
+      'https://example.workers.dev/api/admin/site-config',
+      { headers: { Cookie: adminCookie } },
+      env
+    );
+    expect(legacyCfgRes.status).toBe(200);
+    const legacyCfg = (await legacyCfgRes.json()) as AdminSiteConfigResponse;
+    expect(legacyCfg.site_settings.show_admin_research_tab).toBe(false);
+
+    // 2. Toggle to true via PUT /api/admin/site-config/site_settings
+    const enableRes = await app.request(
+      'https://example.workers.dev/api/admin/site-config/site_settings',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          value: {
+            ...legacyCfg.site_settings,
+            show_admin_research_tab: true,
+          },
+          reason: 'Enable Research & Corpus tab in admin workbench',
+        }),
+      },
+      env
+    );
+    expect(enableRes.status).toBe(200);
+    const enableJson = (await enableRes.json()) as {
+      ok: boolean;
+      value: { show_admin_research_tab?: boolean };
+    };
+    expect(enableJson.ok).toBe(true);
+    expect(enableJson.value.show_admin_research_tab).toBe(true);
+
+    const enabledCfg = (await (
+      await app.request(
+        'https://example.workers.dev/api/admin/site-config',
+        { headers: { Cookie: adminCookie } },
+        env
+      )
+    ).json()) as AdminSiteConfigResponse;
+    expect(enabledCfg.site_settings.show_admin_research_tab).toBe(true);
+
+    // 3. Public bootstrap MUST omit show_admin_research_tab even when enabled in admin settings
+    const bootRes = await app.request('https://example.workers.dev/api/public/bootstrap', {}, env);
+    expect(bootRes.status).toBe(200);
+    const bootText = await bootRes.text();
+    expect(bootText).not.toContain('show_admin_research_tab');
+    const boot = JSON.parse(bootText) as PublicBootstrapResponse;
+    expect(boot.bundle.site_settings).toBeDefined();
+    expect('show_admin_research_tab' in (boot.bundle.site_settings ?? {})).toBe(false);
+    expect(boot.bundle.site_settings?.show_admin_research_tab).toBeUndefined();
+
+    // 4. Toggle back to false
+    const disableRes = await app.request(
+      'https://example.workers.dev/api/admin/site-config/site_settings',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+          Origin: 'https://example.workers.dev',
+        },
+        body: JSON.stringify({
+          value: {
+            ...enabledCfg.site_settings,
+            show_admin_research_tab: false,
+          },
+          reason: 'Hide Research & Corpus tab in admin workbench',
+        }),
+      },
+      env
+    );
+    expect(disableRes.status).toBe(200);
+    const disableJson = (await disableRes.json()) as {
+      ok: boolean;
+      value: { show_admin_research_tab?: boolean };
+    };
+    expect(disableJson.value.show_admin_research_tab).toBe(false);
+
+    const disabledCfg = (await (
+      await app.request(
+        'https://example.workers.dev/api/admin/site-config',
+        { headers: { Cookie: adminCookie } },
+        env
+      )
+    ).json()) as AdminSiteConfigResponse;
+    expect(disabledCfg.site_settings.show_admin_research_tab).toBe(false);
   });
 });
