@@ -270,6 +270,22 @@ export const adminApi = {
       match?.[1] || `opae-public-bundle-${new Date().toISOString().slice(0, 10)}.json`;
     return { blob: await res.blob(), filename };
   },
+  exportExcel: async (
+    entity: 'problems' | 'challenges' | 'sources'
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch(`/api/admin/export-excel?entity=${encodeURIComponent(entity)}`, {
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      throw new ApiError(String(data.error || `Export failed with HTTP ${res.status}`), res.status);
+    }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const match = cd.match(/filename="?([^";]+)"?/i);
+    const filename =
+      match?.[1] || `opae-${entity}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    return { blob: await res.blob(), filename };
+  },
   getReleases: () => requestJson<{ releases: ReleaseRecord[] }>('/api/admin/releases'),
   createRelease: (body: { id: string; title: string; kind?: string; summary?: string }) =>
     requestJson<{ ok: boolean; id: string; problem_count: number }>('/api/admin/releases', {

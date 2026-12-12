@@ -3,6 +3,14 @@ import type { AdminUserRecord, AuditLogEntry, AuthUser, UserRole } from '@opae/c
 import { CopyButton, DownloadIcon, PlusIcon, SearchIcon, ShieldIcon } from '@opae/ui';
 import { ApiError, adminApi, authApi } from '../api/client';
 
+type ExcelExportEntity = 'problems' | 'challenges' | 'sources';
+
+const EXCEL_EXPORT_LABELS: Record<ExcelExportEntity, string> = {
+  problems: 'Open Problems',
+  challenges: 'Challenges',
+  sources: 'Sources',
+};
+
 export const AccountsAuditTab: React.FC<{
   user: AuthUser;
   onNotify: (msg: string) => void;
@@ -12,7 +20,7 @@ export const AccountsAuditTab: React.FC<{
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'user'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
-  const [exportingBundle, setExportingBundle] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState<ExcelExportEntity | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [inviteEmail, setInviteEmail] = useState('');
@@ -61,11 +69,11 @@ export const AccountsAuditTab: React.FC<{
   const adminCount = users.filter((u) => u.role === 'admin').length;
   const standardUserCount = users.filter((u) => u.role === 'user').length;
 
-  const handleExportBundle = async () => {
+  const handleExportExcel = async (entity: ExcelExportEntity) => {
     setError(null);
-    setExportingBundle(true);
+    setExportingExcel(entity);
     try {
-      const { blob, filename } = await adminApi.exportPublicBundle();
+      const { blob, filename } = await adminApi.exportExcel(entity);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -74,12 +82,16 @@ export const AccountsAuditTab: React.FC<{
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      onNotify(`Exported full live public bundle JSON (${filename}).`);
+      onNotify(`Exported live ${EXCEL_EXPORT_LABELS[entity]} to Excel (${filename}).`);
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to export live public bundle.');
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : `Failed to export ${EXCEL_EXPORT_LABELS[entity]} to Excel.`
+      );
     } finally {
-      setExportingBundle(false);
+      setExportingExcel(null);
     }
   };
 
@@ -208,26 +220,52 @@ export const AccountsAuditTab: React.FC<{
     <div className="ed-stack">
       {error && <div className="ed-notice is-accent">{error}</div>}
 
-      <section className="ed-panel ed-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
+      <section className="ed-panel ed-stack" style={{ gap: '14px' }}>
         <div>
-          <span className="ed-section-label">Live D1 Backup &amp; Offline Sync</span>
+          <span className="ed-section-label">Live D1 Excel Export</span>
           <h2 className="ed-panel-title" style={{ marginTop: '2px' }}>
-            Export Full Live Public Bundle JSON
+            Export Live Data to Excel (.xlsx)
           </h2>
           <p className="ed-small ed-muted" style={{ marginTop: '2px' }}>
-            Downloads all live Open Problems, Specific Challenges, Literature Sources, Site Copy,
-            and Runtime Settings directly from Cloudflare D1 as a single backup JSON file.
+            Export active Open Problems, Specific Challenges, or Literature Sources directly from
+            Cloudflare D1 as formatted Excel (.xlsx) spreadsheets.
           </p>
         </div>
-        <button
-          type="button"
-          className="ed-btn is-primary"
-          disabled={exportingBundle}
-          onClick={() => void handleExportBundle()}
-        >
-          <DownloadIcon size={14} />
-          <span>{exportingBundle ? 'Exporting…' : 'Export Live JSON Backup'}</span>
-        </button>
+        <div className="ed-inline" style={{ flexWrap: 'wrap', gap: '8px' }}>
+          <button
+            type="button"
+            className="ed-btn is-primary"
+            disabled={exportingExcel !== null}
+            onClick={() => void handleExportExcel('problems')}
+          >
+            <DownloadIcon size={14} />
+            <span>
+              {exportingExcel === 'problems' ? 'Exporting…' : 'Export Open Problems (.xlsx)'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ed-btn"
+            disabled={exportingExcel !== null}
+            onClick={() => void handleExportExcel('challenges')}
+          >
+            <DownloadIcon size={14} />
+            <span>
+              {exportingExcel === 'challenges' ? 'Exporting…' : 'Export Challenges (.xlsx)'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ed-btn"
+            disabled={exportingExcel !== null}
+            onClick={() => void handleExportExcel('sources')}
+          >
+            <DownloadIcon size={14} />
+            <span>
+              {exportingExcel === 'sources' ? 'Exporting…' : 'Export Sources (.xlsx)'}
+            </span>
+          </button>
+        </div>
       </section>
 
       <section className="ed-panel ed-stack" style={{ gap: '14px' }}>

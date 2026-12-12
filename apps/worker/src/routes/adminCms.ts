@@ -37,6 +37,7 @@ import {
   type ReferenceRow,
   type SpecificChallengeRow,
 } from '../services/mappers';
+import { buildXlsx, type XlsxCellValue } from '../services/xlsx';
 
 export const adminCmsRoutes = new Hono<AppEnv>();
 
@@ -1324,6 +1325,237 @@ adminCmsRoutes.get('/export-bundle', async (c) => {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Disposition': `attachment; filename="opae-public-bundle-${dateStamp}.json"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+});
+
+// ============================================================================
+// 6. Live Public Data Excel (.xlsx) Export
+// ============================================================================
+
+type ExcelExportEntity = 'problems' | 'challenges' | 'sources';
+
+const VALID_EXCEL_ENTITIES = new Set<ExcelExportEntity>(['problems', 'challenges', 'sources']);
+
+function formatChallengeEvidence(evidence: SpecificChallenge['evidence']): string {
+  if (!Array.isArray(evidence) || evidence.length === 0) return '';
+  return evidence
+    .map((ev) => {
+      const parts: string[] = [];
+      if (ev.source_id?.trim()) parts.push(`[${ev.source_id.trim()}]`);
+      if (ev.location?.trim()) parts.push(`(${ev.location.trim()})`);
+      if (ev.quote?.trim()) parts.push(`"${ev.quote.trim()}"`);
+      if (ev.url?.trim()) parts.push(ev.url.trim());
+      return parts.join(' ');
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+function formatExtractionCounts(counts: Record<string, number> | undefined): string {
+  if (!counts || typeof counts !== 'object') return '';
+  return Object.entries(counts)
+    .map(([key, value]) => `${key}: ${value}`)
+    .join('; ');
+}
+
+adminCmsRoutes.get('/export-excel', async (c) => {
+  const actor = c.get('user')!;
+  const rawEntity = (c.req.query('entity') ?? '').trim();
+  if (!VALID_EXCEL_ENTITIES.has(rawEntity as ExcelExportEntity)) {
+    return c.json(
+      { error: 'Invalid entity query parameter. Must be one of: problems, challenges, sources.' },
+      400
+    );
+  }
+
+  const entity = rawEntity as ExcelExportEntity;
+  const db = c.env.DB;
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  let sheetName: string;
+  let filename: string;
+  let headers: string[];
+  let rows: XlsxCellValue[][];
+
+  if (entity === 'problems') {
+    const [probsRes, catMetaRes] = await db.batch([
+      db.prepare(
+        `SELECT id, category, title, description, scores_json, paper_section_id,
+                manuscript_alignment, status, lineage_json, provenance_json,
+                governance_json, terminology_alerts_json, public_extra_json,
+                sort_order, updated_at, updated_by
+         FROM open_problems
+         WHERE status = 'active'
+         ORDER BY sort_order ASC, id ASC`
+      ),
+      db.prepare("SELECT value_json FROM agenda_meta WHERE key = 'categories'"),
+    ]);
+
+    const catRow = ((catMetaRes.results || []) as Array<{ value_json: string }>)[0];
+    const parsedCats = catRow
+      ? parseJson<Partial<PublicBundle['categories']> | null>(catRow.value_json, null)
+      : null;
+    const categories: PublicBundle['categories'] = {
+      ...DEFAULT_CATEGORIES,
+      ...(parsedCats && typeof parsedCats === 'object' ? parsedCats : {}),
+    };
+
+    const problems = ((probsRes.results || []) as unknown as OpenProblemRow[]).map(
+      mapAdminOpenProblem
+    );
+
+    sheetName = 'Open Problems';
+    filename = `opae-open-problems-${dateStamp}.xlsx`;
+    headers = [
+      'ID',
+      'Category',
+      'Paper Section',
+      'Title',
+      'Description',
+      'Problem Landscape',
+      'Existing Attempts',
+      'Outlook',
+      'Alignment',
+      'Scores',
+      'Research Targets',
+      'Stakeholders',
+      'Reference IDs',
+      'Updated At',
+    ];
+    rows = problems.map((p) => {
+      const catLabel = categories[p.category];
+      const categoryDisplay = catLabel ? `${p.category}: ${catLabel}` : p.category;
+      return [
+        p.id,
+        categoryDisplay,
+        p.paper_section_id ?? '',
+        p.title,
+        p.description,
+        p.detailed_analysis?.problem_landscape ?? '',
+        p.detailed_analysis?.existing_attempts ?? '',
+        p.detailed_analysis?.outlook ?? '',
+        p.manuscript_alignment ?? '',
+        Array.isArray(p.scores) ? p.scores.join(', ') : '',
+        (p.research_targets ?? []).join('\n'),
+        (p.stakeholders ?? []).join(', '),
+        (p.reference_ids ?? []).join(', '),
+        p.updated_at ?? '',
+      ];
+    });
+  } else if (entity === 'challenges') {
+    const chalsRes = await db
+      .prepare(
+        `SELECT id, title, kind, problem_ids_json, status, tractability,
+                first_milestone, owners_json, evidence_json, extra_json,
+                is_active, sort_order, updated_at
+         FROM specific_challenges
+         WHERE is_active = 1
+         ORDER BY sort_order ASC, id ASC`
+      )
+      .all();
+
+    const challenges = ((chalsRes.results || []) as unknown as SpecificChallengeRow[]).map(
+      mapChallenge
+    );
+
+    sheetName = 'Challenges';
+    filename = `opae-challenges-${dateStamp}.xlsx`;
+    headers = [
+      'ID',
+      'Title',
+      'Kind',
+      'Open Problem IDs',
+      'Status',
+      'Tractability',
+      'First Milestone',
+      'Owners',
+      'Evidence',
+      'Updated At',
+    ];
+    rows = challenges.map((ch) => [
+      ch.id,
+      ch.title,
+      ch.kind,
+      (ch.problem_ids ?? []).join(', '),
+      ch.status ?? '',
+      ch.tractability ?? '',
+      ch.first_milestone ?? '',
+      (ch.owners ?? []).join(', '),
+      formatChallengeEvidence(ch.evidence),
+      ch.updated_at ?? '',
+    ]);
+  } else {
+    const [refsRes, probsRes] = await db.batch([
+      db.prepare(
+        `SELECT id, title, url, type, table2, extraction_counts_json, extra_json, sort_order, updated_at
+         FROM public_references
+         ORDER BY sort_order ASC, id ASC`
+      ),
+      db.prepare(
+        `SELECT id, public_extra_json
+         FROM open_problems
+         WHERE status = 'active'
+         ORDER BY sort_order ASC, id ASC`
+      ),
+    ]);
+
+    const linkedMap: Record<string, string[]> = {};
+    for (const row of (probsRes.results || []) as Array<{ id: string; public_extra_json: string }>) {
+      const extra = parseJson<{ reference_ids?: string[] }>(row.public_extra_json, {});
+      for (const rid of extra.reference_ids ?? []) {
+        if (!linkedMap[rid]) linkedMap[rid] = [];
+        if (!linkedMap[rid].includes(row.id)) {
+          linkedMap[rid].push(row.id);
+        }
+      }
+    }
+
+    const references = ((refsRes.results || []) as unknown as ReferenceRow[]).map(mapReference);
+
+    sheetName = 'Sources';
+    filename = `opae-sources-${dateStamp}.xlsx`;
+    headers = [
+      'ID',
+      'Title',
+      'Type',
+      'URL',
+      'Table 2',
+      'Linked Problems',
+      'Extraction Counts',
+      'Updated At',
+    ];
+    rows = references.map((ref) => [
+      ref.id,
+      ref.title,
+      ref.type ?? '',
+      ref.url ?? '',
+      ref.table2 ? 'Yes' : 'No',
+      (linkedMap[ref.id] ?? []).join(', '),
+      formatExtractionCounts(ref.extraction_counts),
+      ref.updated_at ?? '',
+    ]);
+  }
+
+  const xlsxBytes = buildXlsx({ sheetName, headers, rows });
+
+  await db.batch([
+    buildAuditInsert(db, {
+      actor,
+      action: 'excel.export',
+      entityType: entity,
+      entityId: 'LIVE',
+      after: { entity, row_count: rows.length },
+      reason: `Admin exported live ${entity} to Excel (.xlsx)`,
+    }),
+  ]);
+
+  return new Response(xlsxBytes, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${filename}"`,
       'Cache-Control': 'no-store',
     },
   });

@@ -399,7 +399,7 @@ export const AdminApp: React.FC<{ onGoPublic: (hash?: string) => void }> = ({ on
           </button>
 
           <SlidingUnderlineNav
-            className="ed-nav"
+            className="ed-nav is-admin-nav"
             ariaLabel="Admin workbench primary sections"
             activeKey={section}
           >
