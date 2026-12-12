@@ -2029,6 +2029,43 @@ button.ed-tag.is-ink:hover {
   font-size: 13.5px;
 }
 
+/* Sources catalog table uses fixed column geometry so progressive row mounting
+   never triggers auto-layout column recalculation or visible jitter. */
+.ed-sources-table {
+  table-layout: fixed;
+  min-width: 600px;
+}
+
+.ed-sources-col-id {
+  width: 120px;
+}
+
+.ed-sources-col-problems {
+  width: 26%;
+}
+
+.ed-sources-table td {
+  overflow-wrap: anywhere;
+}
+
+.ed-sources-table td a.ed-inline,
+.ed-lineage-box a.ed-inline {
+  max-width: 100%;
+  align-items: flex-start;
+}
+
+.ed-sources-table td a.ed-inline > span,
+.ed-lineage-box a.ed-inline > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ed-sources-table td a.ed-inline > svg,
+.ed-lineage-box a.ed-inline > svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
 .ed-table th,
 .ed-table td {
   text-align: left;

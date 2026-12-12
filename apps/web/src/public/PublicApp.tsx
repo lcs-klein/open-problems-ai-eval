@@ -178,11 +178,12 @@ const PublicAppShell: React.FC<{
   const prevHeroTabRef = useRef<TabId | null>(null);
   const hasBundle = Boolean(bundle);
 
-  useEffect(() => {
-    if (tab !== 'problems') {
-      setLastCompactTab(tab);
+  const selectTab = useCallback((next: TabId) => {
+    setTab(next);
+    if (next !== 'problems') {
+      setLastCompactTab(next);
     }
-  }, [tab]);
+  }, []);
 
   // Keep steady hero height synced across resizes / font loads when not animating
   useEffect(() => {
@@ -204,7 +205,10 @@ const PublicAppShell: React.FC<{
     const compactLayer = compactHeroRef.current;
     if (!hasBundle || !hero || !fullLayer || !compactLayer) return;
 
-    const borderHeight = Math.max(0, hero.offsetHeight - hero.clientHeight);
+    const heroStyle = window.getComputedStyle(hero);
+    const borderHeight =
+      (parseFloat(heroStyle.borderTopWidth) || 0) +
+      (parseFloat(heroStyle.borderBottomWidth) || 0);
     const activeLayer = tab === 'problems' ? fullLayer : compactLayer;
     const toHeight = activeLayer.getBoundingClientRect().height + borderHeight;
 
@@ -394,10 +398,10 @@ const PublicAppShell: React.FC<{
   useEffect(() => {
     if (!authChecked || !bundle) return;
     if (!visibleTabsSet.has(tab)) {
-      setTab('problems');
+      selectTab('problems');
       window.history.replaceState(null, '', '#problems');
     }
-  }, [authChecked, bundle, visibleTabsSet, tab]);
+  }, [authChecked, bundle, visibleTabsSet, tab, selectTab]);
 
   // Resume pending proposal drawer after returning from GitHub OAuth
   useEffect(() => {
@@ -412,7 +416,7 @@ const PublicAppShell: React.FC<{
       window.history.replaceState(null, '', pending.returnHash);
       const parsed = parseHash(visibleTabsSet);
       if (!parsed.redirectedFromHidden) {
-        setTab(parsed.tab);
+        selectTab(parsed.tab);
         if (parsed.tab === 'problems') setFocusedProblemId(parsed.itemId ?? '');
         if (parsed.tab === 'challenges') setChallengeProblemFilter(parsed.problemFilter ?? '');
         if (parsed.tab === 'sources') setFocusedSourceId(parsed.itemId ?? '');
@@ -420,7 +424,7 @@ const PublicAppShell: React.FC<{
     }
     setDrawerPrefill(pending.prefill);
     setDrawerOpen(true);
-  }, [githubAuthCompleted, authChecked, currentUser, bundle, visibleTabsSet]);
+  }, [githubAuthCompleted, authChecked, currentUser, bundle, visibleTabsSet, selectTab]);
 
   // Refresh unread badge when returning focus to the browser tab
   useEffect(() => {
@@ -461,19 +465,19 @@ const PublicAppShell: React.FC<{
     const onHashChange = () => {
       const parsed = parseHash(visibleTabsSet);
       if (parsed.redirectedFromHidden) {
-        setTab('problems');
+        selectTab('problems');
         setFocusedProblemId('');
         window.history.replaceState(null, '', '#problems');
         return;
       }
-      setTab(parsed.tab);
+      selectTab(parsed.tab);
       if (parsed.tab === 'problems') setFocusedProblemId(parsed.itemId ?? '');
       if (parsed.tab === 'challenges') setChallengeProblemFilter(parsed.problemFilter ?? '');
       if (parsed.tab === 'sources') setFocusedSourceId(parsed.itemId ?? '');
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [visibleTabsSet]);
+  }, [visibleTabsSet, selectTab]);
 
   const handleAuthSuccess = async (user: AuthUser, isNewRegistration: boolean) => {
     const pendingProposal = pendingProposalRef.current ?? readPendingProposal();
@@ -614,14 +618,14 @@ const PublicAppShell: React.FC<{
 
   const navigateTab = (next: TabId) => {
     if (!visibleTabsSet.has(next)) {
-      setTab('problems');
+      selectTab('problems');
       syncHash('problems');
       return;
     }
     if (next !== tab) {
       scrollTopForTabSwitch();
     }
-    setTab(next);
+    selectTab(next);
     if (next === 'challenges') {
       setChallengeProblemFilter('');
       syncHash('challenges');
@@ -645,7 +649,7 @@ const PublicAppShell: React.FC<{
     }
     setFocusedProblemId(problemId);
     setProblemFilterMode('all');
-    setTab('problems');
+    selectTab('problems');
     syncHash(`problems/${encodeURIComponent(problemId)}`);
   };
 
@@ -654,7 +658,7 @@ const PublicAppShell: React.FC<{
     setFocusedProblemId('');
     scrollTopForTabSwitch();
     setChallengeProblemFilter(problemId);
-    setTab('challenges');
+    selectTab('challenges');
     syncHash(`challenges?problem=${encodeURIComponent(problemId)}`);
   };
 
@@ -663,7 +667,7 @@ const PublicAppShell: React.FC<{
     setFocusedProblemId('');
     scrollTopForTabSwitch();
     setFocusedSourceId(sourceId);
-    setTab('sources');
+    selectTab('sources');
     syncHash(`sources/${encodeURIComponent(sourceId)}`);
   };
 
@@ -694,7 +698,7 @@ const PublicAppShell: React.FC<{
     setFocusedProblemId('');
     scrollTopForTabSwitch();
     setReviewTargetId(problemId);
-    setTab('governance');
+    selectTab('governance');
     syncHash('governance');
   };
 

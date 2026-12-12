@@ -73,6 +73,17 @@ export const OpenProblemsTab: React.FC<{
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [showAllMappedChallenges, setShowAllMappedChallenges] = useState(false);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
+  const substageKey = `${cat}-${filterMode}`;
+  const initialSubstageKeyRef = useRef(substageKey);
+  const hasSwitchedSubstageRef = useRef(false);
+  const shouldAnimateSubstage =
+    hasSwitchedSubstageRef.current || substageKey !== initialSubstageKeyRef.current;
+
+  useEffect(() => {
+    if (substageKey !== initialSubstageKeyRef.current) {
+      hasSwitchedSubstageRef.current = true;
+    }
+  }, [substageKey]);
 
   const filterLabels: Record<ProblemFilterMode, string> = {
     all: t('problems.filter.all', 'All Open Problems'),
@@ -522,7 +533,10 @@ export const OpenProblemsTab: React.FC<{
           <span>{t('problems.tier2Hint', 'Aligned with the companion paper')}</span>
         </div>
 
-        <div key={`${cat}-${filterMode}`} className="ed-card-list ed-substage-enter">
+        <div
+          key={substageKey}
+          className={`ed-card-list ${shouldAnimateSubstage ? 'ed-substage-enter' : ''}`.trim()}
+        >
           {filtered.slice(0, visibleCount).map((p) => {
             const cCount = challengeCountByProblem[p.id] ?? 0;
             const needsWhy = p.lineage.justification_status === 'needs_human_justification';

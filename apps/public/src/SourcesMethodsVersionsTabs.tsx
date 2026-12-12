@@ -271,7 +271,12 @@ export const SourcesTab: React.FC<{
       )}
 
       <div className="ed-table-wrap">
-        <table className="ed-table">
+        <table className="ed-table ed-sources-table">
+          <colgroup>
+            <col className="ed-sources-col-id" />
+            <col className="ed-sources-col-title" />
+            <col className="ed-sources-col-problems" />
+          </colgroup>
           <thead>
             <tr>
               <th>{t('sources.th.id', 'ID')}</th>
@@ -455,6 +460,13 @@ export const MethodsAuditTab: React.FC<{
 }> = ({ bundle, onNotify }) => {
   const { t } = useLocale();
   const [subTab, setSubTab] = useState<MethodSubTab>('overview');
+  const [hasSwitchedSubTab, setHasSwitchedSubTab] = useState(false);
+  const selectSubTab = (next: MethodSubTab) => {
+    if (next !== subTab) {
+      setHasSwitchedSubTab(true);
+    }
+    setSubTab(next);
+  };
 
   const upstreamCounts = (bundle.generation_upstream?.counts ?? {}) as UpstreamCounts;
   const scenarios = (bundle.screening_alternatives?.scenarios ?? []) as AltScenario[];
@@ -571,7 +583,7 @@ export const MethodsAuditTab: React.FC<{
           role="tab"
           aria-selected={subTab === 'overview'}
           className="ed-subtab-btn"
-          onClick={() => setSubTab('overview')}
+          onClick={() => selectSubTab('overview')}
         >
           <span className="ed-subtab-title">
             <span>{t('methods.tab.overview.title', 'How It Works')}</span>
@@ -593,7 +605,7 @@ export const MethodsAuditTab: React.FC<{
           role="tab"
           aria-selected={subTab === 'reproduce'}
           className="ed-subtab-btn"
-          onClick={() => setSubTab('reproduce')}
+          onClick={() => selectSubTab('reproduce')}
         >
           <span className="ed-subtab-title">
             <span>{t('methods.tab.reproduce.title', 'Reproduce & Verify')}</span>
@@ -615,7 +627,11 @@ export const MethodsAuditTab: React.FC<{
 
       {/* SUB-TAB 1: HOW IT WORKS */}
       {subTab === 'overview' && (
-        <div className="ed-stack ed-substage-enter" role="tabpanel" aria-label="How It Works">
+        <div
+          className={`ed-stack ${hasSwitchedSubTab ? 'ed-substage-enter' : ''}`.trim()}
+          role="tabpanel"
+          aria-label="How It Works"
+        >
           <section className="ed-panel ed-stack" style={{ gap: '16px' }}>
             <div className="ed-between">
               <div>
@@ -632,7 +648,7 @@ export const MethodsAuditTab: React.FC<{
               <button
                 type="button"
                 className="ed-btn is-sm"
-                onClick={() => setSubTab('reproduce')}
+                onClick={() => selectSubTab('reproduce')}
               >
                 <span>{t('methods.steps.jumpReproduce', 'Download Python replay kits')}</span>
                 <ArrowRightIcon size={13} />
@@ -813,7 +829,7 @@ export const MethodsAuditTab: React.FC<{
                 <button
                   type="button"
                   className="ed-btn is-sm"
-                  onClick={() => setSubTab('reproduce')}
+                  onClick={() => selectSubTab('reproduce')}
                 >
                   <span>{t('methods.frontier.openReproduce', 'Open Reproduce & Verify')}</span>
                   <ArrowRightIcon size={13} />
