@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 interface IndicatorRect {
   x: number;
@@ -255,4 +262,45 @@ export function useBodyScrollLock(locked: boolean): void {
       }
     };
   }, [locked]);
+}
+
+/**
+ * Progressively expands the rendered item count after mount so large lists
+ * (e.g. 100+ cards or 400+ table rows) do not stall the opening frames of
+ * tab and hero transitions. Search/filtering still runs over the full dataset.
+ */
+export function useProgressiveCount(
+  total: number,
+  initialCount: number,
+  batchSize: number,
+  initialDelayMs = 310
+): number {
+  const [limit, setLimit] = useState(initialCount);
+
+  useEffect(() => {
+    if (total <= limit) return;
+    let cancelled = false;
+    let rafId: number | null = null;
+    const delay = limit <= initialCount ? initialDelayMs : 16;
+
+    const timerId = window.setTimeout(() => {
+      if (cancelled) return;
+      rafId = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        startTransition(() => {
+          setLimit((prev) => Math.min(total, prev + batchSize));
+        });
+      });
+    }, delay);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [total, limit, initialCount, batchSize, initialDelayMs]);
+
+  return Math.min(total, limit);
 }

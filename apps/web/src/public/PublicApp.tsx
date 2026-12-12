@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuthUser,
   PublicBootstrapResponse,
@@ -169,12 +169,123 @@ const PublicAppShell: React.FC<{
   const [lastCompactTab, setLastCompactTab] = useState<Exclude<TabId, 'problems'>>(
     initialRoute.tab !== 'problems' ? initialRoute.tab : 'challenges'
   );
+  const heroRef = useRef<HTMLElement | null>(null);
+  const fullHeroRef = useRef<HTMLDivElement | null>(null);
+  const compactHeroRef = useRef<HTMLDivElement | null>(null);
+  const lastHeroHeightRef = useRef<number | null>(null);
+  const heroAnimatingRef = useRef(false);
+  const heroTimerRef = useRef<number | null>(null);
+  const prevHeroTabRef = useRef<TabId | null>(null);
+  const hasBundle = Boolean(bundle);
 
   useEffect(() => {
     if (tab !== 'problems') {
       setLastCompactTab(tab);
     }
   }, [tab]);
+
+  // Keep steady hero height synced across resizes / font loads when not animating
+  useEffect(() => {
+    const hero = heroRef.current;
+    if (!hasBundle || !hero || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (!heroAnimatingRef.current) {
+        lastHeroHeightRef.current = hero.getBoundingClientRect().height;
+      }
+    });
+    ro.observe(hero);
+    return () => ro.disconnect();
+  }, [hasBundle]);
+
+  // Smoothly interpolate hero height when switching between full and compact banners
+  useLayoutEffect(() => {
+    const hero = heroRef.current;
+    const fullLayer = fullHeroRef.current;
+    const compactLayer = compactHeroRef.current;
+    if (!hasBundle || !hero || !fullLayer || !compactLayer) return;
+
+    const borderHeight = Math.max(0, hero.offsetHeight - hero.clientHeight);
+    const activeLayer = tab === 'problems' ? fullLayer : compactLayer;
+    const toHeight = activeLayer.getBoundingClientRect().height + borderHeight;
+
+    if (prevHeroTabRef.current === null) {
+      prevHeroTabRef.current = tab;
+      lastHeroHeightRef.current = toHeight;
+      return;
+    }
+
+    if (prevHeroTabRef.current === tab) {
+      return;
+    }
+
+    const fromHeight = heroAnimatingRef.current
+      ? hero.getBoundingClientRect().height
+      : (lastHeroHeightRef.current ??
+          (prevHeroTabRef.current === 'problems' ? fullLayer : compactLayer).getBoundingClientRect()
+            .height + borderHeight);
+
+    prevHeroTabRef.current = tab;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion || Math.abs(fromHeight - toHeight) < 1) {
+      if (heroTimerRef.current !== null) {
+        window.clearTimeout(heroTimerRef.current);
+        heroTimerRef.current = null;
+      }
+      hero.classList.remove('is-animating-height');
+      hero.style.height = '';
+      heroAnimatingRef.current = false;
+      lastHeroHeightRef.current = toHeight;
+      return;
+    }
+
+    if (heroTimerRef.current !== null) {
+      window.clearTimeout(heroTimerRef.current);
+      heroTimerRef.current = null;
+    }
+
+    hero.classList.remove('is-animating-height');
+    hero.style.height = `${fromHeight}px`;
+    // Flush start height before enabling CSS height transition
+    void hero.offsetHeight;
+
+    heroAnimatingRef.current = true;
+    hero.classList.add('is-animating-height');
+    hero.style.height = `${toHeight}px`;
+
+    const finish = () => {
+      if (heroTimerRef.current !== null) {
+        window.clearTimeout(heroTimerRef.current);
+        heroTimerRef.current = null;
+      }
+      hero.removeEventListener('transitionend', onTransitionEnd);
+      hero.classList.remove('is-animating-height');
+      hero.style.height = '';
+      heroAnimatingRef.current = false;
+      lastHeroHeightRef.current = hero.getBoundingClientRect().height;
+    };
+
+    const onTransitionEnd = (e: TransitionEvent) => {
+      if (e.target === hero && e.propertyName === 'height') {
+        finish();
+      }
+    };
+
+    hero.addEventListener('transitionend', onTransitionEnd);
+    heroTimerRef.current = window.setTimeout(finish, 360);
+
+    return () => {
+      hero.removeEventListener('transitionend', onTransitionEnd);
+      if (heroTimerRef.current !== null) {
+        window.clearTimeout(heroTimerRef.current);
+        heroTimerRef.current = null;
+      }
+    };
+  }, [tab, hasBundle]);
 
   const visibleTabsSet = useMemo<ReadonlySet<TabId>>(() => {
     const configured = bundle?.site_settings?.visible_tabs;
@@ -891,115 +1002,115 @@ const PublicAppShell: React.FC<{
         </div>
       </header>
 
-      <section className={`ed-hero ${tab !== 'problems' ? 'is-compact' : ''}`}>
+      <section ref={heroRef} className={`ed-hero ${tab !== 'problems' ? 'is-compact' : ''}`}>
         <div
-          className={`ed-hero-collapse ${tab !== 'problems' ? 'is-collapsed' : ''}`}
+          ref={fullHeroRef}
+          className={`ed-hero-layer ${tab === 'problems' ? 'is-active' : 'is-inactive'}`}
           aria-hidden={tab !== 'problems'}
         >
-          <div className="ed-hero-collapse-inner">
-            <div className="ed-hero-inner">
-              <div className="ed-hero-meta-row">
-                <span>
-                  {t(
-                    'masthead.eyebrow',
-                    'Participatory Research Agenda · Human Editorial Review · '
-                  )}
-                  <span className="ed-mono">{bundle.participation.current_version}</span>
+          <div className="ed-hero-inner">
+            <div className="ed-hero-meta-row">
+              <span>
+                {t(
+                  'masthead.eyebrow',
+                  'Participatory Research Agenda · Human Editorial Review · '
+                )}
+                <span className="ed-mono">{bundle.participation.current_version}</span>
+              </span>
+              <span className="ed-inline" style={{ gap: '10px' }}>
+                <span className="ed-hero-meta-date ed-mono">
+                  {totalOpenProblems} {t('nav.problems', 'Open Problems')}
                 </span>
-                <span className="ed-inline" style={{ gap: '10px' }}>
-                  <span className="ed-hero-meta-date ed-mono">
-                    {totalOpenProblems} {t('nav.problems', 'Open Problems')}
-                  </span>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      className="ed-quick-edit-btn"
-                      onClick={() => onGoAdmin('cms/site')}
-                      title="Edit Hero copy & visibility switches in Admin CMS"
-                    >
-                      <EditIcon size={11} />
-                      <span>{t('cms.editPageCopy', 'Edit Page Copy')}</span>
-                    </button>
-                  )}
-                </span>
-              </div>
-
-              <div className="ed-hero-grid">
-                <div className="ed-hero-copy">
-                  <h1 className="ed-hero-title">{heroTitleText}</h1>
-                  <p className="ed-hero-subtitle">
-                    {t(
-                      'hero.italicSub',
-                      'A Participatory Research Agenda for AI Evaluation'
-                    )}
-                  </p>
-                  <p className="ed-hero-lead ed-preline">
-                    {t(
-                      'hero.lead',
-                      'A researcher-maintained catalog of open problems and specific challenges in AI evaluation, anchored to the companion paper with human-reviewed community revisions.'
-                    )}
-                  </p>
-                </div>
-
-                <div className="ed-hero-ctas">
+                {isAdmin && (
                   <button
                     type="button"
-                    className="ed-hero-pill is-sage"
+                    className="ed-quick-edit-btn"
                     tabIndex={tab === 'problems' ? 0 : -1}
-                    onClick={() => handleOpenProposal(null)}
+                    onClick={() => onGoAdmin('cms/site')}
+                    title="Edit Hero copy & visibility switches in Admin CMS"
                   >
-                    <PlusIcon size={15} />
-                    <span>{t('hero.submitProposal', 'Submit a proposal')}</span>
+                    <EditIcon size={11} />
+                    <span>{t('cms.editPageCopy', 'Edit Page Copy')}</span>
                   </button>
-                  <a
-                    href={researchAgendaUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="ed-hero-pill is-outline"
-                    tabIndex={tab === 'problems' ? 0 : -1}
-                  >
-                    <span>{t('hero.readPaper', 'Research Agenda')}</span>
-                    <ArrowUpRightIcon size={15} />
-                  </a>
-                </div>
+                )}
+              </span>
+            </div>
+
+            <div className="ed-hero-grid">
+              <div className="ed-hero-copy">
+                <h1 className="ed-hero-title">{heroTitleText}</h1>
+                <p className="ed-hero-subtitle">
+                  {t(
+                    'hero.italicSub',
+                    'A Participatory Research Agenda for AI Evaluation'
+                  )}
+                </p>
+                <p className="ed-hero-lead ed-preline">
+                  {t(
+                    'hero.lead',
+                    'A researcher-maintained catalog of open problems and specific challenges in AI evaluation, anchored to the companion paper with human-reviewed community revisions.'
+                  )}
+                </p>
+              </div>
+
+              <div className="ed-hero-ctas">
+                <button
+                  type="button"
+                  className="ed-hero-pill is-sage"
+                  tabIndex={tab === 'problems' ? 0 : -1}
+                  onClick={() => handleOpenProposal(null)}
+                >
+                  <PlusIcon size={15} />
+                  <span>{t('hero.submitProposal', 'Submit a proposal')}</span>
+                </button>
+                <a
+                  href={researchAgendaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ed-hero-pill is-outline"
+                  tabIndex={tab === 'problems' ? 0 : -1}
+                >
+                  <span>{t('hero.readPaper', 'Research Agenda')}</span>
+                  <ArrowUpRightIcon size={15} />
+                </a>
               </div>
             </div>
           </div>
         </div>
 
         <div
-          className={`ed-hero-collapse ${tab === 'problems' ? 'is-collapsed' : ''}`}
+          ref={compactHeroRef}
+          className={`ed-hero-layer ${tab !== 'problems' ? 'is-active' : 'is-inactive'}`}
           aria-hidden={tab === 'problems'}
         >
-          <div className="ed-hero-collapse-inner">
-            <div className="ed-hero-inner is-compact-pad">
-              <div
-                key={tab !== 'problems' ? tab : lastCompactTab}
-                className="ed-hero-compact-row ed-hero-compact-anim"
-              >
-                <div>
-                  <h1 className="ed-hero-compact-title">
-                    {compactHeadings[tab !== 'problems' ? tab : lastCompactTab].title}
-                  </h1>
-                  <p className="ed-hero-compact-sub">
-                    {compactHeadings[tab !== 'problems' ? tab : lastCompactTab].subtitle}
-                  </p>
-                </div>
-                <div className="ed-inline" style={{ gap: '10px' }}>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      className="ed-quick-edit-btn"
-                      onClick={() => onGoAdmin('cms/site')}
-                    >
-                      <EditIcon size={11} />
-                      <span>{t('cms.editHeading', 'Edit Heading')}</span>
-                    </button>
-                  )}
-                  <span className="ed-hero-meta-date ed-mono">
-                    {bundle.participation.current_version}
-                  </span>
-                </div>
+          <div className="ed-hero-inner is-compact-pad">
+            <div
+              key={tab !== 'problems' ? tab : lastCompactTab}
+              className="ed-hero-compact-row ed-hero-compact-anim"
+            >
+              <div>
+                <h1 className="ed-hero-compact-title">
+                  {compactHeadings[tab !== 'problems' ? tab : lastCompactTab].title}
+                </h1>
+                <p className="ed-hero-compact-sub">
+                  {compactHeadings[tab !== 'problems' ? tab : lastCompactTab].subtitle}
+                </p>
+              </div>
+              <div className="ed-inline" style={{ gap: '10px' }}>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="ed-quick-edit-btn"
+                    tabIndex={tab !== 'problems' ? 0 : -1}
+                    onClick={() => onGoAdmin('cms/site')}
+                  >
+                    <EditIcon size={11} />
+                    <span>{t('cms.editHeading', 'Edit Heading')}</span>
+                  </button>
+                )}
+                <span className="ed-hero-meta-date ed-mono">
+                  {bundle.participation.current_version}
+                </span>
               </div>
             </div>
           </div>

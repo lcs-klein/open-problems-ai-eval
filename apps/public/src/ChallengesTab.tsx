@@ -11,6 +11,7 @@ import {
   XIcon,
   pickLocalized,
   useLocale,
+  useProgressiveCount,
 } from '@opae/ui';
 import type { ProposalPrefill } from './ProposalDrawer';
 
@@ -131,6 +132,12 @@ export const ChallengesTab: React.FC<{
     catFilter !== 'ALL' ||
     kindFilter !== 'ALL' ||
     query.trim() !== '';
+
+  const visibleCount = useProgressiveCount(filtered.length, 14, 28, 310);
+  const visibleChallenges = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
 
   const resetAll = () => {
     onProblemFilterChange('');
@@ -422,7 +429,7 @@ export const ChallengesTab: React.FC<{
       )}
 
       <div className="ed-card-list">
-        {filtered.map((c) => (
+        {visibleChallenges.map((c) => (
           <article
             key={c.id}
             className="ed-panel ed-stack"

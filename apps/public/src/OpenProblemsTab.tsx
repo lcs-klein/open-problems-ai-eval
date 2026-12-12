@@ -23,6 +23,7 @@ import {
   useAnimatedPresence,
   useBodyScrollLock,
   useLocale,
+  useProgressiveCount,
 } from '@opae/ui';
 import type { ProposalPrefill } from './ProposalDrawer';
 
@@ -136,6 +137,8 @@ export const OpenProblemsTab: React.FC<{
       );
     });
   }, [bundle.open_problems, cat, query, filterMode]);
+
+  const visibleCount = useProgressiveCount(filtered.length, 16, 24, 310);
 
   const selected: OpenProblem | undefined = useMemo(
     () =>
@@ -520,7 +523,7 @@ export const OpenProblemsTab: React.FC<{
         </div>
 
         <div key={`${cat}-${filterMode}`} className="ed-card-list ed-substage-enter">
-          {filtered.map((p) => {
+          {filtered.slice(0, visibleCount).map((p) => {
             const cCount = challengeCountByProblem[p.id] ?? 0;
             const needsWhy = p.lineage.justification_status === 'needs_human_justification';
             const isUnaligned = p.paper_section_id === 'UNALIGNED_PROPOSAL';

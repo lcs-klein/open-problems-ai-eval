@@ -16,6 +16,7 @@ import {
   XIcon,
   pickLocalized,
   useLocale,
+  useProgressiveCount,
   type ZhKey,
 } from '@opae/ui';
 
@@ -81,6 +82,12 @@ export const SourcesTab: React.FC<{
       challenges: bundle.specific_challenges.length,
     };
   }, [bundle.references, bundle.open_problems.length, bundle.specific_challenges, problemsByRef]);
+
+  const visibleCount = useProgressiveCount(filtered.length, 36, 110, 310);
+  const visibleRefs = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
 
   return (
     <div className="ed-stack">
@@ -273,7 +280,7 @@ export const SourcesTab: React.FC<{
             </tr>
           </thead>
           <tbody>
-            {filtered.map((ref) => {
+            {visibleRefs.map((ref) => {
               const linked = problemsByRef[ref.id] ?? [];
               return (
                 <tr key={ref.id}>

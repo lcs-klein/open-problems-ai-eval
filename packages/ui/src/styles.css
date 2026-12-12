@@ -434,10 +434,17 @@ a.ed-brand:hover {
 
 /* Full-Bleed Institutional Deep Navy Hero (ai-evaluation.org/research-agenda) */
 .ed-hero {
+  position: relative;
   width: 100%;
   background: var(--ed-bg-hero);
   color: var(--ed-ink-on-dark);
   border-bottom: 1px solid var(--ed-bg-hero-border);
+  overflow: hidden;
+}
+
+.ed-hero.is-animating-height {
+  transition: height 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: height;
 }
 
 .ed-hero-inner {
@@ -555,30 +562,32 @@ a.ed-brand:hover {
   text-decoration: none;
 }
 
-.ed-hero.is-compact .ed-hero-inner,
 .ed-hero-inner.is-compact-pad {
   padding: 28px 36px 32px;
   gap: 10px;
 }
 
-.ed-hero-collapse {
-  display: grid;
-  grid-template-rows: 1fr;
-  opacity: 1;
+.ed-hero-layer {
+  width: 100%;
   transition:
-    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 220ms ease;
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.ed-hero-collapse.is-collapsed {
-  grid-template-rows: 0fr;
+.ed-hero-layer.is-active {
+  position: relative;
+  z-index: 1;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.ed-hero-layer.is-inactive {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 0;
   opacity: 0;
+  transform: translate3d(0, -6px, 0);
   pointer-events: none;
-}
-
-.ed-hero-collapse-inner {
-  overflow: hidden;
-  min-height: 0;
 }
 
 .ed-hero-compact-anim {
@@ -1538,6 +1547,16 @@ button.ed-metric-cell:hover .ed-metric-label {
 .ed-card-list {
   display: grid;
   gap: 10px;
+}
+
+.ed-card-list > .ed-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 136px;
+}
+
+.ed-card-list > .ed-panel {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
 }
 
 .ed-card {
@@ -2723,7 +2742,6 @@ button.ed-tag.is-ink:hover {
   .ed-hero-inner {
     padding: 36px 22px 48px;
   }
-  .ed-hero.is-compact .ed-hero-inner,
   .ed-hero-inner.is-compact-pad {
     padding: 24px 22px 28px;
   }
@@ -2899,7 +2917,6 @@ button.ed-tag.is-ink:hover {
     padding: 28px 16px 36px;
     gap: 20px;
   }
-  .ed-hero.is-compact .ed-hero-inner,
   .ed-hero-inner.is-compact-pad {
     padding: 20px 16px 24px;
   }
@@ -3540,7 +3557,8 @@ button.ed-tag.is-ink:hover {
 @media (prefers-reduced-motion: reduce) {
   .ed-sliding-indicator.is-ready,
   .ed-subtabs-glider.is-ready,
-  .ed-hero-collapse,
+  .ed-hero.is-animating-height,
+  .ed-hero-layer,
   .ed-guide-collapse,
   .ed-guide-chevron {
     transition-duration: 0ms !important;
